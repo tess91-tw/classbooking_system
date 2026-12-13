@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>馬場線上預約系統</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    :root {
+      --primary: #3e6837;
+      --primary-light: #e8f2e4;
+      --danger: #c62828;
+      --danger-bg: #ffebee;
+      --warn: #b45309;
+      --warn-bg: #fff3e0;
+      --bg: #f6f8f5;
+      --text: #222;
+      --muted: #666;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 40px; }
+    header { background: var(--primary); color: #fff; padding: 16px; text-align: center; font-size: 18px; font-weight: 700; }
+    .test-badge { background: #455a64; color: #fff; font-size: 11px; text-align: center; padding: 4px 8px; }
+    .container { max-width: 480px; margin: 0 auto; padding: 16px; }
+    .tabs { display: flex; background: #fff; border-radius: 10px; overflow: hidden; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .tab { flex: 1; padding: 12px; text-align: center; font-weight: 600; cursor: pointer; color: var(--muted); border-bottom: 3px solid transparent; }
+    .tab.active { color: var(--primary); border-bottom-color: var(--primary); background: var(--primary-light); }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+    .label { font-size: 14px; font-weight: 700; margin-bottom: 8px; color: var(--primary); display: block; }
+    .field { margin-bottom: 14px; }
+    .field-label { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: block; color: #333; }
+    .req { color: var(--danger); margin-left: 2px; }
+    input[type="date"], input[type="tel"], input[type="text"], select {
+      width: 100%; padding: 12px; font-size: 16px; border: 1.5px solid #d0d7ce; border-radius: 10px; background: #fff;
+    }
+    .phone-chip {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--primary-light); padding: 10px 12px; border-radius: 10px; margin-bottom: 14px; font-size: 14px;
+    }
+    .link-btn { background: none; border: none; color: var(--primary); font-weight: 700; font-size: 13px; cursor: pointer; text-decoration: underline; padding: 0; }
+    .pill-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill { padding: 10px 14px; border: 1.5px solid #d0d7ce; border-radius: 10px; background: #fff; cursor: pointer; font-size: 14px; font-weight: 600; flex: 1 1 45%; text-align: center; }
+    .pill.active { border-color: var(--primary); background: var(--primary); color: #fff; }
+    .pill small { display: block; font-size: 11px; font-weight: 400; margin-top: 2px; opacity: 0.92; }
+    .slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .slot-btn { padding: 10px 4px; border-radius: 8px; border: 1.5px solid var(--primary); background: #fff; color: var(--primary); font-weight: 700; font-size: 14px; cursor: pointer; text-align: center; }
+    .slot-btn.selected { background: var(--primary); color: #fff; }
+    .slot-btn.disabled { border-color: #e0e0e0; background: #f1f1f1; color: #aaa; cursor: not-allowed; font-weight: 400; }
+    .slot-btn span { display: block; font-size: 10px; margin-top: 2px; }
+    .btn-primary { width: 100%; padding: 14px; background: var(--primary); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 4px; }
+    .btn-primary:disabled { background: #a8bba4; cursor: not-allowed; }
+    .btn-secondary { width: 100%; padding: 12px; background: #fff; color: #444; border: 1.5px solid #ccc; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .btn-cancel { width: 100%; padding: 10px; background: #fff; color: var(--danger); border: 1.5px solid var(--danger); border-radius: 8px; font-weight: 700; cursor: pointer; margin-top: 10px; }
+    .btn-cancel:disabled { border-color: #ddd; color: #999; background: #f7f7f7; cursor: not-allowed; }
+    .notice { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
+    .msg-box { padding: 12px; border-radius: 10px; font-size: 13px; font-weight: 600; line-height: 1.5; margin-top: 10px; margin-bottom: 6px; white-space: pre-line; }
+    .msg-error { background: var(--danger-bg); color: var(--danger); }
+    .msg-success { background: var(--primary-light); color: var(--primary); }
+    .msg-warn { background: var(--warn-bg); color: var(--warn); }
+    .alert-box { padding: 14px; background: var(--warn-bg); color: var(--warn); border-radius: 10px; text-align: center; font-weight: 600; font-size: 14px; }
+    .booking-item { border-left: 4px solid var(--primary); padding-left: 12px; }
+    .hidden { display: none !important; }
+    .loading { text-align: center; padding: 30px; color: var(--muted); line-height: 1.6; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.48);
+      display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 999;
+    }
+    .modal-card {
+      background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 360px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    }
+    .modal-title { font-size: 16px; font-weight: 700; color: var(--primary); margin-bottom: 10px; }
+    .modal-body { font-size: 14px; line-height: 1.6; color: #333; white-space: pre-line; margin-bottom: 16px; }
+    .modal-actions { display: flex; gap: 10px; }
+    .modal-actions button { flex: 1; margin-top: 0; padding: 12px; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <header>🐎 馬場線上預約系統</header>
+  <div id="testBadge" class="test-badge hidden">電腦瀏覽器預覽模式（使用測試帳號）</div>
+
+  <div class="container">
+    <div id="loadingView" class="loading">系統載入中，請稍候...</div>
+
+    <!-- 畫面 A：輸入手機查詢／綁定 -->
+    <div id="bindView" class="card hidden">
+      <span class="label">初次使用：請輸入手機號碼</span>
+      <p class="notice" style="margin-top:0; margin-bottom:12px;">
+        <strong>舊學員：</strong>輸入報名留存電話，將自動綁定您（及名下孩童）的堂數。<br>
+        <strong>新學員：</strong>查無紀錄時會自動開啟快速建檔，完成後即可直接預約。
+      </p>
+      <input type="tel" id="phoneInput" placeholder="例如：0912345678" maxlength="15" inputmode="numeric">
+      <div id="bindMsg" class="msg-box hidden"></div>
+      <button class="btn-primary" id="bindBtn" style="margin-top:12px;" onclick="handleCheckPhone()">下一步</button>
+    </div>
+
+    <!-- 畫面 B：新學員快速建檔 -->
+    <div id="registerView" class="card hidden">
+      <span class="label">新學員快速建檔</span>
+      <p class="notice" style="margin-top:0; margin-bottom:12px;">
+        查無此電話紀錄，請填寫以下資料完成建檔；若您已是舊學員，請確認電話是否輸入正確。
+      </p>
+      <div class="phone-chip">
+        <span>📱 <strong id="regPhoneDisplay"></strong></span>
+        <button type="button" class="link-btn" onclick="backToPhoneInput()">← 修改電話</button>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="regStudentName">上課學員姓名<span class="req">*</span></label>
+        <input type="text" id="regStudentName" placeholder="請輸入學員真實姓名" maxlength="20">
+      </div>
+      <div class="field">
+        <label class="field-label" for="regContactName">聯絡人／家長姓名（本人可留白）</label>
+        <input type="text" id="regContactName" placeholder="例：林雅慧(母)" maxlength="20">
+      </div>
+      <div class="field">
+        <label class="field-label" for="regCoach">偏好／指定教練（選填）</label>
+        <select id="regCoach"></select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="regNote">騎乘經驗／備註（選填）</label>
+        <input type="text" id="regNote" placeholder="例：首次體驗、身高體重備註" maxlength="60">
+      </div>
+
+      <div id="regMsg" class="msg-box hidden"></div>
+      <button class="btn-primary" id="regBtn" onclick="handleRegister()">完成建檔並開始預約</button>
+    </div>
+
+    <!-- 畫面 C：主功能畫面 -->
+    <div id="mainView" class="hidden">
+      <div id="globalBanner" class="msg-box hidden" style="margin-top:0; margin-bottom:12px;"></div>
+
+      <div class="tabs">
+        <div class="tab active" id="tabBook" onclick="switchTab('book')">📅 預約課程</div>
+        <div class="tab" id="tabList" onclick="switchTab('list')">📋 我的預約 / 請假</div>
+      </div>
+
+      <!-- 分頁 1：預約課程 -->
+      <div id="bookSection">
+        <div class="card">
+          <span class="label">1. 選擇上課學員</span>
+          <div id="studentPills" class="pill-group"></div>
+          <div id="zeroCreditNotice" class="msg-box msg-warn hidden" style="margin-top:10px; margin-bottom:0;"></div>
+        </div>
+
+        <div class="card">
+          <span class="label">2. 選擇教練</span>
+          <div id="coachPills" class="pill-group"></div>
+        </div>
+
+        <div class="card">
+          <span class="label">3. 選擇上課日期與空檔</span>
+          <input type="date" id="datePicker" onchange="loadSlots()">
+          <div id="slotContainer" style="margin-top: 14px;"></div>
+        </div>
+
+        <div id="bookMsg" class="msg-box hidden"></div>
+        <button class="btn-primary" id="submitBtn" disabled onclick="confirmSubmitBooking()">確認預約</button>
+        <p class="notice">※ 預約成功後系統將自動發送 LINE 通知。如需取消，請於上課前 48 小時辦理，逾期將依規定扣堂。</p>
+      </div>
+
+      <!-- 分頁 2：我的預約與請假 -->
+      <div id="listSection" class="hidden">
+        <div id="listMsg" class="msg-box hidden" style="margin-top:0; margin-bottom:12px;"></div>
+        <div id="bookingListContainer"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自訂確認彈窗 -->
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-title" id="modalTitle">確認</div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" onclick="closeModal()">返回</button>
+        <button type="button" class="btn-primary" id="modalOkBtn">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ================= 必填設定區 =================
+    const LIFF_ID = '2013149669-RzMjKvJ5';
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxIJy9EUHnnOIcO4CuW1BHYfjQPwB0VmyfkAE_Zbz5vNNnk2wjdR4s-N97LTbc1fynUQw/exec'; // https://script.google.com/macros/s/.../exec
+    // ==============================================
+
+    let state = {
+      lineUserId: '',
+      pendingPhone: '',
+      students: [],
+      coaches: [],
+      currentSlots: [],
+      selectedStudent: null,
+      selectedCoach: '',
+      selectedSlot: ''
+    };
+    let modalCallback = null;
+
+    // 呼叫 GAS 純 API（使用 text/plain 避開 CORS preflight）
+    async function callApi(action, params = {}) {
+      const res = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, ...params })
+      });
+      const text = await res.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        throw new Error('API 回傳格式錯誤，請確認 GAS 部署權限為「所有人」且網址結尾為 /exec。');
+      }
+      if (!json.ok) {
+        throw new Error(json.error || '伺服器發生未知錯誤');
+      }
+      return json.data;
+    }
+
+    function toLocalYMD(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function showStatus(msg, isError) {
+      const el = document.getElementById('loadingView');
+      el.classList.remove('hidden');
+      el.style.color = isError ? '#c62828' : '#666';
+      el.innerText = msg;
+    }
+
+    function setBoxMsg(id, msg, type) {
+      const el = document.getElementById(id);
+      if (!msg) {
+        el.className = 'msg-box hidden';
+        el.innerText = '';
+        return;
+      }
+      el.className = `msg-box msg-${type || 'error'}`;
+      el.innerText = msg;
+    }
+
+    function openModal(title, body, onOk) {
+      document.getElementById('modalTitle').innerText = title;
+      document.getElementById('modalBody').innerText = body;
+      modalCallback = onOk;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+      modalCallback = null;
+    }
+
+    document.getElementById('modalOkBtn').onclick = function() {
+      const cb = modalCallback;
+      closeModal();
+      if (cb) cb();
+    };
+
+    window.onload = async function() {
+      try {
+        showStatus('正在連接 LINE 帳號...');
+        await liff.init({ liffId: LIFF_ID });
+
+        if (liff.isInClient()) {
+          if (!liff.isLoggedIn()) {
+            liff.login();
+            return;
+          }
+          const profile = await liff.getProfile();
+          state.lineUserId = profile.userId;
+        } else {
+          // 電腦或外部瀏覽器預覽模式
+          state.lineUserId = 'Ua1b2c3d4e5f67890';
+          document.getElementById('testBadge').classList.remove('hidden');
+        }
+
+        if (!state.lineUserId) {
+          showStatus('⚠️ 無法取得 LINE UID，請確認 LIFF 的 Scopes 已勾選 profile。', true);
+          return;
+        }
+
+        showStatus('正在讀取學員資料...');
+        const data = await callApi('getInitData', { lineUserId: state.lineUserId });
+        renderInit(data);
+      } catch (err) {
+        showStatus('⚠️ 載入失敗：' + (err.message || err), true);
+      }
+    };
+
+    function populateCoachSelect(coaches) {
+      const sel = document.getElementById('regCoach');
+      sel.innerHTML = '<option value="">由馬場安排／稍後再選</option>';
+      (coaches || []).forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        sel.appendChild(opt);
+      });
+    }
+
+    function renderInit(data, bannerMsg, bannerType) {
+      state.coaches = data.coaches || [];
+      populateCoachSelect(state.coaches);
+      document.getElementById('loadingView').classList.add('hidden');
+
+      if (!data.isBound) {
+        document.getElementById('bindView').classList.remove('hidden');
+        document.getElementById('registerView').classList.add('hidden');
+        document.getElementById('mainView').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('bindView').classList.add('hidden');
+      document.getElementById('registerView').classList.add('hidden');
+      document.getElementById('mainView').classList.remove('hidden');
+      setBoxMsg('globalBanner', bannerMsg || '', bannerType || 'success');
+
+      state.students = data.students;
+      state.selectedStudent = data.students[0];
+      state.selectedCoach = state.selectedStudent.defaultCoach || state.coaches[0] || '';
+
+      const today = new Date();
+      const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+      const picker = document.getElementById('datePicker');
+      picker.min = toLocalYMD(today);
+      if (!picker.value) picker.value = toLocalYMD(tomorrow);
+
+      renderStudents();
+      renderCoaches();
+      loadSlots();
+    }
+
+    async function handleCheckPhone() {
+      const phone = document.getElementById('phoneInput').value.trim();
+      setBoxMsg('bindMsg', '');
+      const btn = document.getElementById('bindBtn');
+      btn.disabled = true;
+      btn.innerText = '查詢中...';
+
+      try {
+        const res = await callApi('checkAndBindPhone', { lineUserId: state.lineUserId, phoneInput: phone });
+        if (res.status === 'BOUND') {
+          renderInit(res.initData, `✅ 綁定完成！已連結 ${res.boundCount} 位學員資料。`, 'success');
+        } else if (res.status === 'NOT_FOUND') {
+          state.pendingPhone = res.cleanPhone;
+          document.getElementById('regPhoneDisplay').innerText = res.cleanPhone;
+          setBoxMsg('regMsg', '');
+          document.getElementById('bindView').classList.add('hidden');
+          document.getElementById('registerView').classList.remove('hidden');
+          document.getElementById('regStudentName').focus();
+        }
+      } catch (err) {
+        setBoxMsg('bindMsg', '⚠️ ' + (err.message || err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '下一步';
+      }
+    }
+
+    function backToPhoneInput() {
+      document.getElementById('registerView').classList.add('hidden');
+      document.getElementById('bindView').classList.remove('hidden');
+      document.getElementById('phoneInput').focus();
+    }
+
+    async function handleRegister() {
+      const studentName = document.getElementById('regStudentName').value.trim();
+      const contactName = document.getElementById('regContactName').value.trim();
+      const defaultCoach = document.getElementById('regCoach').value;
+      const note = document.getElementById('regNote').value.trim();
+
+      if (!studentName) {
+        setBoxMsg('regMsg', '⚠️ 請輸入上課學員姓名。', 'error');
+        return;
+      }
+
+      setBoxMsg('regMsg', '');
+      const btn = document.getElementById('regBtn');
+      btn.disabled = true;
+      btn.innerText = '建檔中...';
+
+      try {
+        const res = await callApi('registerNewStudent', {
+          payload: {
+            lineUserId: state.lineUserId,
+            phone: state.pendingPhone,
+            studentName,
+            contactName,
+            defaultCoach,
+            note
+          }
+        });
+        const banner = res.wasRenamed
+          ? `✅ 建檔完成！因系統已有同名學員，已為您建檔為「${res.finalName}」，可直接預約課程。`
+          : `✅ 歡迎「${res.finalName}」建檔完成！現在可直接預約課程。`;
+        renderInit(res.initData, banner, res.wasRenamed ? 'warn' : 'success');
+      } catch (err) {
+        setBoxMsg('regMsg', '⚠️ ' + (err.message || err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '完成建檔並開始預約';
+      }
+    }
+
+    function renderStudents() {
+      const el = document.getElementById('studentPills');
+      el.innerHTML = state.students.map((s, idx) => {
+        let sub = `剩餘 ${s.remaining} 堂`;
+        if (s.totalPurchased === 0) sub = '新客／待購課';
+        else if (s.remaining <= 0) sub = `剩餘 ${s.remaining} 堂（待續約）`;
+        return `
+          <div class="pill ${state.selectedStudent.name === s.name ? 'active' : ''}" onclick="selectStudent(${idx})">
+            ${escapeHtml(s.name)}
+            <small>${sub}</small>
+          </div>
+        `;
+      }).join('');
+
+      const s = state.selectedStudent;
+      if (s && s.remaining <= 0) {
+        const text = s.totalPurchased === 0
+          ? '💡 您目前為新學員（待購課），可直接先預約時段，上課當日再向馬場櫃檯確認體驗／購課繳費。'
+          : `💡 目前帳上剩餘 ${s.remaining} 堂，仍可先預約時段，上課當日再向馬場櫃檯辦理續約。`;
+        setBoxMsg('zeroCreditNotice', text, 'warn');
+      } else {
+        setBoxMsg('zeroCreditNotice', '');
+      }
+    }
+
+    function selectStudent(idx) {
+      state.selectedStudent = state.students[idx];
+      if (state.selectedStudent.defaultCoach && state.coaches.includes(state.selectedStudent.defaultCoach)) {
+        state.selectedCoach = state.selectedStudent.defaultCoach;
+        renderCoaches();
+      }
+      renderStudents();
+      loadSlots();
+    }
+
+    function renderCoaches() {
+      const el = document.getElementById('coachPills');
+      el.innerHTML = state.coaches.map((c, idx) => `
+        <div class="pill ${state.selectedCoach === c ? 'active' : ''}" onclick="selectCoach(${idx})">${escapeHtml(c)}</div>
+      `).join('');
+    }
+
+    function selectCoach(idx) {
+      state.selectedCoach = state.coaches[idx];
+      renderCoaches();
+      loadSlots();
+    }
+
+    async function loadSlots() {
+      const dateStr = document.getElementById('datePicker').value;
+      if (!dateStr || !state.selectedCoach) return;
+      state.selectedSlot = '';
+      setBoxMsg('bookMsg', '');
+      document.getElementById('submitBtn').disabled = true;
+      const container = document.getElementById('slotContainer');
+      container.innerHTML = '<div class="loading" style="padding:12px;">讀取空檔中...</div>';
+
+      try {
+        const res = await callApi('getAvailableSlots', { dateStr, coachName: state.selectedCoach });
+        if (res.closed) {
+          state.currentSlots = [];
+          container.innerHTML = `<div class="alert-box">🚫 ${escapeHtml(res.reason)}，請選擇其他日期</div>`;
+          return;
+        }
+        state.currentSlots = res.slots || [];
+        container.innerHTML = '<div class="slot-grid">' + state.currentSlots.map((s, idx) => `
+          <button type="button" class="slot-btn ${s.available ? '' : 'disabled'}"
+            ${s.available ? `onclick="selectSlot(${idx}, this)"` : 'disabled'}>
+            ${escapeHtml(s.time)}<span>${escapeHtml(s.reason)}</span>
+          </button>
+        `).join('') + '</div>';
+      } catch (err) {
+        container.innerHTML = `<div class="alert-box">讀取失敗：${escapeHtml(err.message || err)}</div>`;
+      }
+    }
+
+    function selectSlot(idx, btnEl) {
+      state.selectedSlot = state.currentSlots[idx].time;
+      document.querySelectorAll('.slot-btn').forEach(b => b.classList.remove('selected'));
+      btnEl.classList.add('selected');
+      document.getElementById('submitBtn').disabled = false;
+      setBoxMsg('bookMsg', '');
+    }
+
+    function confirmSubmitBooking() {
+      const dateStr = document.getElementById('datePicker').value;
+      const s = state.selectedStudent;
+      const payNote = s.remaining <= 0 ? '\n※ 目前為待購課狀態，上課當日再向櫃檯繳費即可。' : '';
+      const body = `學員：${s.name}\n教練：${state.selectedCoach}\n時間：${dateStr.replace(/-/g, '/')} ${state.selectedSlot}${payNote}\n\n（如需取消請於 48 小時前辦理，否則視同扣堂）`;
+      openModal('確認預約課程', body, handleSubmitBooking);
+    }
+
+    async function handleSubmitBooking() {
+      const dateStr = document.getElementById('datePicker').value;
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.innerText = '預約送出中...';
+      setBoxMsg('bookMsg', '');
+
+      try {
+        const res = await callApi('submitBooking', {
+          payload: {
+            lineUserId: state.lineUserId,
+            studentName: state.selectedStudent.name,
+            coachName: state.selectedCoach,
+            dateStr,
+            timeSlot: state.selectedSlot
+          }
+        });
+        setBoxMsg('globalBanner', '✅ ' + res.message, 'success');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        setBoxMsg('bookMsg', '⚠️ ' + (err.message || err), 'error');
+      } finally {
+        btn.innerText = '確認預約';
+        loadSlots();
+      }
+    }
+
+    function switchTab(tab) {
+      document.getElementById('tabBook').classList.toggle('active', tab === 'book');
+      document.getElementById('tabList').classList.toggle('active', tab === 'list');
+      document.getElementById('bookSection').classList.toggle('hidden', tab !== 'book');
+      document.getElementById('listSection').classList.toggle('hidden', tab !== 'list');
+      if (tab === 'list') {
+        setBoxMsg('listMsg', '');
+        loadMyBookings();
+      }
+    }
+
+    async function loadMyBookings() {
+      const container = document.getElementById('bookingListContainer');
+      container.innerHTML = '<div class="loading">讀取預約紀錄中...</div>';
+      try {
+        const list = await callApi('getMyBookings', { lineUserId: state.lineUserId });
+        if (!list.length) {
+          container.innerHTML = '<div class="card" style="text-align:center;color:#666;">目前沒有即將到來的預約課程</div>';
+          return;
+        }
+        container.innerHTML = list.map(b => `
+          <div class="card">
+            <div class="booking-item">
+              <div style="font-weight:700;font-size:16px;">${escapeHtml(b.dateStr.replace(/-/g, '/'))} ${escapeHtml(b.timeSlot)}</div>
+              <div style="margin-top:4px;font-size:14px;color:#444;">學員：${escapeHtml(b.studentName)} ｜ 教練：${escapeHtml(b.coachName)}</div>
+            </div>
+            ${b.canCancel
+              ? `<button type="button" class="btn-cancel" onclick="confirmCancel(${b.rowIndex}, '${escapeHtml(b.dateStr)}', '${escapeHtml(b.timeSlot)}')">提前請假（免扣堂）</button>`
+              : `<button type="button" class="btn-cancel" disabled>無法自助取消（距上課不足 48 小時）</button>
+                 <div class="notice">如需臨時請假，請直接私訊或致電馬場辦理（將依規定扣堂）。</div>`
+            }
+          </div>
+        `).join('');
+      } catch (err) {
+        container.innerHTML = `<div class="alert-box">讀取失敗：${escapeHtml(err.message || err)}</div>`;
+      }
+    }
+
+    function confirmCancel(rowIndex, dateStr, timeSlot) {
+      openModal(
+        '確認提前請假',
+        `確定要取消 ${dateStr.replace(/-/g, '/')} ${timeSlot} 的課程嗎？\n（提前 48 小時取消不扣堂數）`,
+        () => handleCancel(rowIndex)
+      );
+    }
+
+    async function handleCancel(rowIndex) {
+      setBoxMsg('listMsg', '取消處理中...', 'warn');
+      try {
+        const res = await callApi('cancelBooking', { lineUserId: state.lineUserId, rowIndex });
+        setBoxMsg('listMsg', '✅ ' + res.message, 'success');
+        loadMyBookings();
+      } catch (err) {
+        setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
