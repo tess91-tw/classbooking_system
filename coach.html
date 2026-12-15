@@ -9,6 +9,9 @@
       --primary: #3e6837;
       --primary-light: #e8f2e4;
       --vip: #1565c0;
+      --vip-light: #e3f2fd;
+      --sameday: #6a1b9a;
+      --sameday-light: #f3e5f5;
       --danger: #c62828;
       --warn: #b45309;
       --warn-bg: #fff3e0;
@@ -19,20 +22,52 @@
     header { background: #263238; color: #fff; padding: 16px; text-align: center; font-size: 17px; font-weight: 700; }
     .container { max-width: 480px; margin: 0 auto; padding: 16px; }
     .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-    .card.highlight { border: 2px solid var(--primary); }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--warn-bg); color: var(--warn); margin-bottom: 8px; }
-    .info { font-size: 15px; line-height: 1.7; margin-bottom: 14px; }
+    .card.type-deposit { border-top: 5px solid var(--primary); }
+    .card.type-vip { border-top: 5px solid var(--vip); }
+    .card.type-sameday { border-top: 5px solid var(--sameday); }
+
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+    .badge-deposit { background: var(--warn-bg); color: var(--warn); }
+    .badge-vip { background: var(--vip-light); color: var(--vip); }
+    .badge-sameday { background: var(--sameday-light); color: var(--sameday); }
+
+    .info { font-size: 15px; line-height: 1.75; margin-bottom: 14px; }
     .info strong { color: #111; }
     .note { font-size: 13px; color: #555; background: #f8f9fa; padding: 8px 10px; border-radius: 8px; margin-top: 6px; }
-    .btn { width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 8px; color: #fff; }
+
+    .btn { width: 100%; padding: 14px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 8px; color: #fff; }
     .btn-deposit { background: var(--primary); }
     .btn-vip { background: var(--vip); }
-    .btn-reject { background: #fff; color: var(--danger); border: 1.5px solid var(--danger); }
+    .btn-sameday { background: var(--sameday); }
+    .btn-reject { background: #fff; color: var(--danger); border: 1.5px solid var(--danger); padding: 11px; font-size: 14px; }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .sub-link-wrap { text-align: center; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e0e0e0; }
+    .sub-link { background: none; border: none; color: #555; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 4px; }
+
+    .toggle-others-btn {
+      width: 100%; padding: 11px; background: #fff; border: 1.5px solid #cfd8dc; border-radius: 10px;
+      color: #455a64; font-size: 13px; font-weight: 700; cursor: pointer; margin-bottom: 14px;
+    }
     .msg { padding: 12px; border-radius: 10px; font-size: 14px; font-weight: 600; margin-bottom: 14px; text-align: center; }
     .msg-ok { background: var(--primary-light); color: var(--primary); }
     .msg-err { background: #ffebee; color: var(--danger); }
     .loading { text-align: center; padding: 36px 16px; color: #666; }
+
+    /* 二次確認彈窗 */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 999;
+    }
+    .modal-card {
+      background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 360px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.22);
+    }
+    .modal-title { font-size: 16px; font-weight: 700; color: #263238; margin-bottom: 10px; }
+    .modal-body { font-size: 14px; line-height: 1.65; color: #333; white-space: pre-line; margin-bottom: 18px; }
+    .modal-actions { display: flex; gap: 10px; }
+    .modal-actions button { flex: 1; margin-top: 0; padding: 12px; font-size: 15px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .btn-modal-cancel { background: #fff; color: #555; border: 1.5px solid #ccc; }
   </style>
 </head>
 <body>
@@ -40,6 +75,18 @@
   <div class="container">
     <div id="statusMsg" class="msg" style="display:none;"></div>
     <div id="listArea" class="loading">讀取待審核名單中...</div>
+  </div>
+
+  <!-- 二次確認彈窗 -->
+  <div id="confirmModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-title" id="modalTitle">確認操作</div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-modal-cancel" onclick="closeModal()">返回檢查</button>
+        <button type="button" class="btn btn-deposit" id="modalOkBtn">確定送出</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -50,6 +97,9 @@
     const params = new URLSearchParams(window.location.search);
     const coachKey = params.get('key') || '';
     const targetRow = params.get('row') || '';
+    let showAllOthers = false;
+    let cachedList = [];
+    let pendingAction = null;
 
     async function callApi(action, body = {}) {
       const res = await fetch(GAS_API_URL, {
@@ -69,6 +119,134 @@
       el.innerText = text;
     }
 
+    function askConfirm(rowIndex, decision, title, bodyText, btnClass) {
+      document.getElementById('modalTitle').innerText = title;
+      document.getElementById('modalBody').innerText = bodyText;
+      const okBtn = document.getElementById('modalOkBtn');
+      okBtn.className = 'btn ' + (btnClass || 'btn-deposit');
+      pendingAction = { rowIndex, decision };
+      document.getElementById('confirmModal').style.display = 'flex';
+    }
+
+    function closeModal() {
+      document.getElementById('confirmModal').style.display = 'none';
+      pendingAction = null;
+    }
+
+    document.getElementById('modalOkBtn').onclick = function() {
+      const act = pendingAction;
+      closeModal();
+      if (act) executeReview(act.rowIndex, act.decision);
+    };
+
+    function getCaseType(item) {
+      const note = item.note || '';
+      if (item.status === '待付訂金') return 'DEPOSIT';
+      if (note.includes('當日臨時預約')) return 'SAMEDAY';
+      return 'VIP';
+    }
+
+    function renderCard(item) {
+      const isPending = (item.status === '待付訂金' || item.status === '待教練確認');
+      const caseType = getCaseType(item);
+      const dateDisplay = item.dateStr.replace(/-/g, '/');
+      const summary = `學員：${item.studentName}\n時間：${dateDisplay} ${item.timeSlot}\n教練：${item.coachName}`;
+
+      let cardClass = 'type-deposit';
+      let badgeHtml = `<span class="badge badge-deposit">💰 新客待收訂金 $500</span>`;
+      let extraRow = `<div><strong>匯款末五碼：</strong>${item.lastFive ? `<span style="color:#c62828;font-weight:700;font-size:16px;">${escapeHtml(item.lastFive)}</span>` : '<span style="color:#888;">尚未回報</span>'}</div>`;
+      let buttonsHtml = '';
+
+      if (caseType === 'VIP') {
+        cardClass = 'type-vip';
+        badgeHtml = `<span class="badge badge-vip">⭐ 老客戶身分驗證（免訂金）</span>`;
+        extraRow = '';
+      } else if (caseType === 'SAMEDAY') {
+        cardClass = 'type-sameday';
+        badgeHtml = `<span class="badge badge-sameday">⚡ 當日臨時預約申請</span>`;
+        extraRow = '';
+      }
+
+      if (!isPending) {
+        buttonsHtml = `<div style="color:#3e6837;font-weight:700;text-align:center;padding:8px 0;">此筆已完成處理（${escapeHtml(item.status)}）</div>`;
+      } else if (caseType === 'DEPOSIT') {
+        buttonsHtml = `
+          <button type="button" class="btn btn-deposit"
+            onclick="askConfirm(${item.rowIndex}, 'APPROVE_DEPOSIT', '確認已收訂金 $500', '確定已收到以下學員的訂金 $500 並確認預約嗎？\\n\\n${escapeJs(summary)}\\n末五碼：${escapeJs(item.lastFive || '未填')}', 'btn-deposit')">
+            ✅ 已收訂金 $500（確認預約）
+          </button>
+          <button type="button" class="btn btn-reject"
+            onclick="askConfirm(${item.rowIndex}, 'REJECT', '取消／逾時釋出時段', '確定要取消此筆候補並釋出時段嗎？\\n\\n${escapeJs(summary)}', 'btn-reject')">
+            ❌ 取消／逾時釋出時段
+          </button>
+          <div class="sub-link-wrap">
+            <button type="button" class="sub-link"
+              onclick="askConfirm(${item.rowIndex}, 'APPROVE_VIP', '改用老客戶免訂金通融', '此學員原本選「首次體驗」，確定要改以【老客戶免訂金】直接通過並轉正嗎？\\n\\n${escapeJs(summary)}', 'btn-vip')">
+              其實是老客戶誤選？改用免訂金通融通過 →
+            </button>
+          </div>
+        `;
+      } else if (caseType === 'VIP') {
+        buttonsHtml = `
+          <button type="button" class="btn btn-vip"
+            onclick="askConfirm(${item.rowIndex}, 'APPROVE_VIP', '確認為老客戶（免訂金）', '確定驗證以下學員為老客戶（免預付訂金，且下次自動免審）嗎？\\n\\n${escapeJs(summary)}', 'btn-vip')">
+            🤝 確認為老客戶（免訂金通過並轉正）
+          </button>
+          <button type="button" class="btn btn-reject"
+            onclick="askConfirm(${item.rowIndex}, 'REJECT', '婉拒／取消此預約', '確定要取消此筆預約申請嗎？\\n\\n${escapeJs(summary)}', 'btn-reject')">
+            ❌ 非老客戶／取消此預約
+          </button>
+        `;
+      } else if (caseType === 'SAMEDAY') {
+        buttonsHtml = `
+          <button type="button" class="btn btn-sameday"
+            onclick="askConfirm(${item.rowIndex}, 'APPROVE_SAMEDAY', '同意當日臨時預約', '確定同意以下當日臨時預約並排入課表嗎？\\n\\n${escapeJs(summary)}', 'btn-sameday')">
+            ✅ 同意當日預約（確認排課）
+          </button>
+          <button type="button" class="btn btn-reject"
+            onclick="askConfirm(${item.rowIndex}, 'REJECT', '婉拒當日預約', '確定婉拒此時段並通知學員嗎？\\n\\n${escapeJs(summary)}', 'btn-reject')">
+            ❌ 婉拒／今日時段無法配合
+          </button>
+        `;
+      }
+
+      return `
+        <div class="card ${cardClass}" id="card_${item.rowIndex}">
+          ${badgeHtml}
+          <div class="info">
+            <div><strong>學員：</strong>${escapeHtml(item.studentName)}（<a href="tel:${escapeHtml(item.phone)}">${escapeHtml(item.phone || '無電話')}</a>）</div>
+            <div><strong>時間：</strong>${escapeHtml(dateDisplay)} ${escapeHtml(item.timeSlot)}</div>
+            <div><strong>教練：</strong>${escapeHtml(item.coachName)}</div>
+            ${extraRow}
+            ${item.note ? `<div class="note">備註：${escapeHtml(item.note)}</div>` : ''}
+          </div>
+          ${buttonsHtml}
+        </div>
+      `;
+    }
+
+    function renderList() {
+      const area = document.getElementById('listArea');
+      if (!cachedList.length) {
+        area.innerHTML = '<div class="card" style="text-align:center;color:#666;">🎉 目前沒有待確認收款或待驗證的預約！</div>';
+        return;
+      }
+
+      const targetItems = targetRow ? cachedList.filter(i => i.isTarget) : [];
+      const otherItems = targetRow ? cachedList.filter(i => !i.isTarget) : cachedList;
+
+      if (targetItems.length > 0 && !showAllOthers) {
+        let html = targetItems.map(renderCard).join('');
+        if (otherItems.length > 0) {
+          html += `<button type="button" class="toggle-others-btn" onclick="showAllOthers=true;renderList();">▼ 展開其他待審核預約（還有 ${otherItems.length} 筆）</button>`;
+        }
+        area.innerHTML = html;
+      } else {
+        const sorted = [...targetItems, ...otherItems];
+        area.innerHTML = sorted.map(renderCard).join('');
+      }
+    }
+
     async function loadPending() {
       const area = document.getElementById('listArea');
       if (!coachKey) {
@@ -77,43 +255,16 @@
       }
 
       try {
-        const list = await callApi('getPendingBookings', { coachKey, rowIndex: targetRow });
-        if (!list.length) {
-          area.innerHTML = '<div class="card" style="text-align:center;color:#666;">🎉 目前沒有待確認收款或待驗證的預約！</div>';
-          return;
-        }
-
-        list.sort((a, b) => (b.isTarget ? 1 : 0) - (a.isTarget ? 1 : 0));
-
-        area.innerHTML = list.map(item => {
-          const isPending = (item.status === '待付訂金' || item.status === '待教練確認');
-          return `
-            <div class="card ${item.isTarget ? 'highlight' : ''}">
-              <span class="badge">${escapeHtml(item.status)}</span>
-              <div class="info">
-                <div><strong>學員：</strong>${escapeHtml(item.studentName)}（<a href="tel:${escapeHtml(item.phone)}">${escapeHtml(item.phone || '無電話')}</a>）</div>
-                <div><strong>時間：</strong>${escapeHtml(item.dateStr.replace(/-/g, '/'))} ${escapeHtml(item.timeSlot)}</div>
-                <div><strong>教練：</strong>${escapeHtml(item.coachName)}</div>
-                <div><strong>匯款末五碼：</strong>${item.lastFive ? `<span style="color:#c62828;font-weight:700;font-size:16px;">${escapeHtml(item.lastFive)}</span>` : '<span style="color:#888;">尚未回報</span>'}</div>
-                ${item.note ? `<div class="note">備註：${escapeHtml(item.note)}</div>` : ''}
-              </div>
-              ${isPending ? `
-                <button class="btn btn-deposit" onclick="review(${item.rowIndex}, 'APPROVE_DEPOSIT', this)">✅ 已收訂金 $500（確認預約）</button>
-                <button class="btn btn-vip" onclick="review(${item.rowIndex}, 'APPROVE_VIP', this)">🤝 老客戶通融免訂金（直接通過並轉正）</button>
-                <button class="btn btn-reject" onclick="review(${item.rowIndex}, 'REJECT', this)">❌ 取消／逾時釋出時段</button>
-              ` : `<div style="color:#3e6837;font-weight:700;text-align:center;">此筆已完成處理（${escapeHtml(item.status)}）</div>`}
-            </div>
-          `;
-        }).join('');
+        cachedList = await callApi('getPendingBookings', { coachKey, rowIndex: targetRow });
+        renderList();
       } catch (err) {
         area.innerHTML = `<div class="card" style="color:#c62828;">⚠️ 讀取失敗：${escapeHtml(err.message)}</div>`;
       }
     }
 
-    async function review(rowIndex, decision, btnEl) {
-      const card = btnEl.closest('.card');
-      card.querySelectorAll('button').forEach(b => b.disabled = true);
-      btnEl.innerText = '處理中...';
+    async function executeReview(rowIndex, decision) {
+      const card = document.getElementById(`card_${rowIndex}`);
+      if (card) card.querySelectorAll('button').forEach(b => b.disabled = true);
 
       try {
         const res = await callApi('coachReviewBooking', { coachKey, rowIndex, decision });
@@ -132,6 +283,10 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function escapeJs(str) {
+      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n');
     }
 
     window.onload = loadPending;
