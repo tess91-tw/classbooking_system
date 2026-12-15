@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>教練快速審核｜馬場預約</title>
+  <style>
+    :root {
+      --primary: #3e6837;
+      --primary-light: #e8f2e4;
+      --vip: #1565c0;
+      --danger: #c62828;
+      --warn: #b45309;
+      --warn-bg: #fff3e0;
+      --bg: #f4f6f3;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; }
+    body { margin: 0; background: var(--bg); color: #222; padding-bottom: 40px; }
+    header { background: #263238; color: #fff; padding: 16px; text-align: center; font-size: 17px; font-weight: 700; }
+    .container { max-width: 480px; margin: 0 auto; padding: 16px; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    .card.highlight { border: 2px solid var(--primary); }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--warn-bg); color: var(--warn); margin-bottom: 8px; }
+    .info { font-size: 15px; line-height: 1.7; margin-bottom: 14px; }
+    .info strong { color: #111; }
+    .note { font-size: 13px; color: #555; background: #f8f9fa; padding: 8px 10px; border-radius: 8px; margin-top: 6px; }
+    .btn { width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 8px; color: #fff; }
+    .btn-deposit { background: var(--primary); }
+    .btn-vip { background: var(--vip); }
+    .btn-reject { background: #fff; color: var(--danger); border: 1.5px solid var(--danger); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .msg { padding: 12px; border-radius: 10px; font-size: 14px; font-weight: 600; margin-bottom: 14px; text-align: center; }
+    .msg-ok { background: var(--primary-light); color: var(--primary); }
+    .msg-err { background: #ffebee; color: var(--danger); }
+    .loading { text-align: center; padding: 36px 16px; color: #666; }
+  </style>
+</head>
+<body>
+  <header>🐎 教練快速審核中心</header>
+  <div class="container">
+    <div id="statusMsg" class="msg" style="display:none;"></div>
+    <div id="listArea" class="loading">讀取待審核名單中...</div>
+  </div>
+
+  <script>
+    // ================= 必填設定區 =================
+    const GAS_API_URL = '請填入你的_GAS_EXEC網址';
+    // ==============================================
+
+    const params = new URLSearchParams(window.location.search);
+    const coachKey = params.get('key') || '';
+    const targetRow = params.get('row') || '';
+
+    async function callApi(action, body = {}) {
+      const res = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, ...body })
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || '操作失敗');
+      return json.data;
+    }
+
+    function showBanner(text, isErr) {
+      const el = document.getElementById('statusMsg');
+      el.style.display = 'block';
+      el.className = 'msg ' + (isErr ? 'msg-err' : 'msg-ok');
+      el.innerText = text;
+    }
+
+    async function loadPending() {
+      const area = document.getElementById('listArea');
+      if (!coachKey) {
+        area.innerHTML = '<div class="card">⚠️ 缺少驗證參數，請從 LINE 通知內的審核連結開啟。</div>';
+        return;
+      }
+
+      try {
+        const list = await callApi('getPendingBookings', { coachKey, rowIndex: targetRow });
+        if (!list.length) {
+          area.innerHTML = '<div class="card" style="text-align:center;color:#666;">🎉 目前沒有待確認收款或待驗證的預約！</div>';
+          return;
+        }
+
+        list.sort((a, b) => (b.isTarget ? 1 : 0) - (a.isTarget ? 1 : 0));
+
+        area.innerHTML = list.map(item => {
+          const isPending = (item.status === '待付訂金' || item.status === '待教練確認');
+          return `
+            <div class="card ${item.isTarget ? 'highlight' : ''}">
+              <span class="badge">${escapeHtml(item.status)}</span>
+              <div class="info">
+                <div><strong>學員：</strong>${escapeHtml(item.studentName)}（<a href="tel:${escapeHtml(item.phone)}">${escapeHtml(item.phone || '無電話')}</a>）</div>
+                <div><strong>時間：</strong>${escapeHtml(item.dateStr.replace(/-/g, '/'))} ${escapeHtml(item.timeSlot)}</div>
+                <div><strong>教練：</strong>${escapeHtml(item.coachName)}</div>
+                <div><strong>匯款末五碼：</strong>${item.lastFive ? `<span style="color:#c62828;font-weight:700;font-size:16px;">${escapeHtml(item.lastFive)}</span>` : '<span style="color:#888;">尚未回報</span>'}</div>
+                ${item.note ? `<div class="note">備註：${escapeHtml(item.note)}</div>` : ''}
+              </div>
+              ${isPending ? `
+                <button class="btn btn-deposit" onclick="review(${item.rowIndex}, 'APPROVE_DEPOSIT', this)">✅ 已收訂金 $500（確認預約）</button>
+                <button class="btn btn-vip" onclick="review(${item.rowIndex}, 'APPROVE_VIP', this)">🤝 老客戶通融免訂金（直接通過並轉正）</button>
+                <button class="btn btn-reject" onclick="review(${item.rowIndex}, 'REJECT', this)">❌ 取消／逾時釋出時段</button>
+              ` : `<div style="color:#3e6837;font-weight:700;text-align:center;">此筆已完成處理（${escapeHtml(item.status)}）</div>`}
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        area.innerHTML = `<div class="card" style="color:#c62828;">⚠️ 讀取失敗：${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function review(rowIndex, decision, btnEl) {
+      const card = btnEl.closest('.card');
+      card.querySelectorAll('button').forEach(b => b.disabled = true);
+      btnEl.innerText = '處理中...';
+
+      try {
+        const res = await callApi('coachReviewBooking', { coachKey, rowIndex, decision });
+        showBanner('✅ ' + res.message, false);
+        loadPending();
+      } catch (err) {
+        showBanner('⚠️ ' + err.message, true);
+        loadPending();
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    window.onload = loadPending;
+  </script>
+</body>
+</html>
