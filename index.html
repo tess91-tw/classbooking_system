@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>馬場線上預約系統</title>
+  <title>衛斯李馬場線上預約系統</title>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     :root {
@@ -87,7 +87,7 @@
   </style>
 </head>
 <body>
-  <header>🐎 馬場線上預約系統</header>
+  <header>🐎 衛斯李馬場線上預約系統</header>
   <div id="testBadge" class="test-badge hidden">電腦瀏覽器預覽模式（使用測試帳號）</div>
 
   <div class="container">
@@ -97,8 +97,8 @@
     <div id="bindView" class="card hidden">
       <span class="label">初次使用：請輸入手機號碼</span>
       <p class="notice" style="margin-top:0; margin-bottom:12px;">
-        <strong>舊學員：</strong>輸入報名留存電話，將自動綁定您（及名下孩童）的堂數。<br>
-        <strong>新學員／尚未建檔老客戶：</strong>查無紀錄時將引導快速建檔。
+        <strong>舊學員：</strong>輸入報名留存電話，將自動綁定您的堂數。<br>
+        <strong>新學員／尚未建檔學員：</strong>查無紀錄時將引導快速建檔。
       </p>
       <input type="tel" id="phoneInput" placeholder="例如：0912345678" maxlength="15" inputmode="numeric">
       <div id="bindMsg" class="msg-box hidden"></div>
@@ -121,7 +121,7 @@
             <small>須預付 $500 訂金</small>
           </div>
           <div class="radio-card" id="typeOld" onclick="selectRegType(true)">
-            ⭐ 曾上過課（老客戶）
+            ⭐ 曾上過課（既有學員）
             <small>待教練確認免訂金</small>
           </div>
         </div>
@@ -172,7 +172,9 @@
 
         <div class="card">
           <span class="label">3. 選擇上課日期與空檔</span>
+        
           <input type="date" id="datePicker" onchange="loadSlots()">
+          <div id="sameDayNotice" class="msg-box msg-warn hidden" style="margin-top:10px; margin-bottom:0;"></div>
           <div id="slotContainer" style="margin-top: 14px;"></div>
         </div>
 
@@ -464,7 +466,7 @@
       } else if (s && s.memberType === 'PENDING_OLD') {
         setBoxMsg(
           'memberRuleNotice',
-          '⭐ 老客戶提醒：送出後將通知教練確認您的老客戶身分（免預付訂金），確認後即預約成功，下次起將自動免審。',
+          '⭐ 既有學員提醒：送出後將通知教練確認您的學員身分（免預付訂金），確認後即預約成功，下次起將自動免審。',
           'warn'
         );
       } else {
@@ -498,6 +500,13 @@
     async function loadSlots(keepMsg = false) {
       const dateStr = document.getElementById('datePicker').value;
       if (!dateStr || !state.selectedCoach) return;
+
+      if (dateStr === toLocalYMD(new Date())) {
+        setBoxMsg('sameDayNotice', '📞 當日預約請先電話聯絡洪教練 02-26427760，送出申請後須待教練同意才算預約成功。', 'warn');
+      } else {
+        setBoxMsg('sameDayNotice', '');
+      }
+
       state.selectedSlot = '';
       if (!keepMsg) setBoxMsg('bookMsg', '');
       document.getElementById('submitBtn').disabled = true;
