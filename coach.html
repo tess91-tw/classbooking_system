@@ -159,7 +159,7 @@
 
       if (caseType === 'VIP') {
         cardClass = 'type-vip';
-        badgeHtml = `<span class="badge badge-vip">⭐ 老客戶身分驗證（免訂金）</span>`;
+        badgeHtml = `<span class="badge badge-vip">⭐ 學員身分驗證（免訂金）</span>`;
         extraRow = '';
       } else if (caseType === 'SAMEDAY') {
         cardClass = 'type-sameday';
@@ -181,20 +181,20 @@
           </button>
           <div class="sub-link-wrap">
             <button type="button" class="sub-link"
-              onclick="askConfirm(${item.rowIndex}, 'APPROVE_VIP', '改用老客戶免訂金通融', '此學員原本選「首次體驗」，確定要改以【老客戶免訂金】直接通過並轉正嗎？\\n\\n${escapeJs(summary)}', 'btn-vip')">
-              其實是老客戶誤選？改用免訂金通融通過 →
+              onclick="askConfirm(${item.rowIndex}, 'APPROVE_VIP', '改用既有學員免訂金通融', '此學員原本選「首次體驗」，確定要改以【既有學員免訂金】直接通過並轉正嗎？\\n\\n${escapeJs(summary)}', 'btn-vip')">
+              其實是既有學員誤選？改用免訂金通融通過 →
             </button>
           </div>
         `;
       } else if (caseType === 'VIP') {
         buttonsHtml = `
           <button type="button" class="btn btn-vip"
-            onclick="askConfirm(${item.rowIndex}, 'APPROVE_VIP', '確認為老客戶（免訂金）', '確定驗證以下學員為老客戶（免預付訂金，且下次自動免審）嗎？\\n\\n${escapeJs(summary)}', 'btn-vip')">
-            🤝 確認為老客戶（免訂金通過並轉正）
+            onclick="askConfirm(${item.rowIndex}, 'APPROVE_VIP', '確認為既有學員（免訂金）', '確定驗證以下學員為既有學員（免預付訂金，且下次自動免審）嗎？\\n\\n${escapeJs(summary)}', 'btn-vip')">
+            🤝 確認為既有學員（免訂金通過並轉正）
           </button>
           <button type="button" class="btn btn-reject"
             onclick="askConfirm(${item.rowIndex}, 'REJECT', '婉拒／取消此預約', '確定要取消此筆預約申請嗎？\\n\\n${escapeJs(summary)}', 'btn-reject')">
-            ❌ 非老客戶／取消此預約
+            ❌ 非既有學員／取消此預約
           </button>
         `;
       } else if (caseType === 'SAMEDAY') {
