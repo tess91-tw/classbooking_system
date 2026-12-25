@@ -88,7 +88,6 @@
 </head>
 <body>
   <header>🐎 衛斯李馬場線上預約系統</header>
-  <div id="testBadge" class="test-badge hidden">電腦瀏覽器預覽模式（使用測試帳號）</div>
 
   <div class="container">
     <div id="loadingView" class="loading">系統載入中，請稍候...</div>
@@ -165,6 +164,11 @@
           <div id="memberRuleNotice" class="msg-box msg-warn hidden" style="margin-top:10px; margin-bottom:0;"></div>
         </div>
 
+        <div id="courseCard" class="card hidden">
+          <span class="label">這堂課要上</span>
+          <div id="coursePills" class="pill-group"></div>
+        </div>
+
         <div class="card">
           <span class="label">2. 選擇教練</span>
           <div id="coachPills" class="pill-group"></div>
@@ -219,6 +223,7 @@
       selectedStudent: null,
       selectedCoach: '',
       selectedSlot: '',
+      selectedCourse: '',
       bankInfo: '',
       depositAmount: 500,
       depositHours: 2
@@ -229,7 +234,7 @@
       const res = await fetch(GAS_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, ...params })
+        body: JSON.stringify({ action, accessToken: liff.getAccessToken(), ...params })
       });
       const text = await res.text();
       let json;
@@ -290,17 +295,13 @@
         showStatus('正在連接 LINE 帳號...');
         await liff.init({ liffId: LIFF_ID });
 
-        if (liff.isInClient()) {
-          if (!liff.isLoggedIn()) {
-            liff.login();
-            return;
-          }
-          const profile = await liff.getProfile();
-          state.lineUserId = profile.userId;
-        } else {
-          state.lineUserId = 'Ua1b2c3d4e5f67890';
-          document.getElementById('testBadge').classList.remove('hidden');
+        // 電腦瀏覽器也要用自己的 LINE 帳號登入，不再使用測試帳號
+        if (!liff.isLoggedIn()) {
+          liff.login({ redirectUri: window.location.href });
+          return;
         }
+        const profile = await liff.getProfile();
+        state.lineUserId = profile.userId;
 
         if (!state.lineUserId) {
           showStatus('⚠️ 無法取得 LINE UID，請確認 LIFF 的 Scopes 已勾選 profile。', true);
@@ -444,10 +445,9 @@
     function renderStudents() {
       const el = document.getElementById('studentPills');
       el.innerHTML = state.students.map((s, idx) => {
-        let sub = `剩餘 ${s.remaining} 堂`;
+        let sub = s.courseText ? `剩餘 ${escapeHtml(s.courseText)}` : '既有學員';
         if (s.memberType === 'NEW') sub = `新客（須預付 $${state.depositAmount} 訂金）`;
         else if (s.memberType === 'PENDING_OLD') sub = '老客戶（待教練確認）';
-        else if (s.remaining <= 0) sub = `剩餘 ${s.remaining} 堂（待續約）`;
         return `
           <div class="pill ${state.selectedStudent.name === s.name ? 'active' : ''}" onclick="selectStudent(${idx})">
             ${escapeHtml(s.name)}
@@ -455,6 +455,8 @@
           </div>
         `;
       }).join('');
+
+      renderCourses();
 
       const s = state.selectedStudent;
       if (s && s.memberType === 'NEW') {
@@ -474,7 +476,27 @@
       }
     }
 
+    // 只有兩種課都還有剩的學員，才會看到課程選擇
+    function renderCourses() {
+      const options = (state.selectedStudent && state.selectedStudent.courseOptions) || [];
+      const needPick = options.length > 1;
+      document.getElementById('courseCard').classList.toggle('hidden', !needPick);
+      if (!needPick) state.selectedCourse = '';
+      document.getElementById('coursePills').innerHTML = !needPick ? '' : options.map((c, idx) => `
+        <div class="pill ${state.selectedCourse === c.type ? 'active' : ''}" onclick="selectCourse(${idx})">
+          ${escapeHtml(c.type)}<small>剩餘 ${c.remaining} 堂</small>
+        </div>
+      `).join('');
+    }
+
+    function selectCourse(idx) {
+      state.selectedCourse = state.selectedStudent.courseOptions[idx].type;
+      renderCourses();
+      setBoxMsg('bookMsg', '');
+    }
+
     function selectStudent(idx) {
+      state.selectedCourse = '';
       state.selectedStudent = state.students[idx];
       if (state.selectedStudent.defaultCoach && state.coaches.includes(state.selectedStudent.defaultCoach)) {
         state.selectedCoach = state.selectedStudent.defaultCoach;
@@ -543,13 +565,18 @@
     function confirmSubmitBooking() {
       const dateStr = document.getElementById('datePicker').value;
       const s = state.selectedStudent;
+      if ((s.courseOptions || []).length > 1 && !state.selectedCourse) {
+        setBoxMsg('bookMsg', '⚠️ 請先選擇這堂課要上初級課或高級課。', 'error');
+        document.getElementById('courseCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       let extra = '\n\n（如需取消請於 48 小時前辦理，否則視同扣堂）';
       if (s.memberType === 'NEW') {
         extra = `\n\n※ 首次預約送出後為候補保留，須於 ${state.depositHours} 小時內匯款訂金 $${state.depositAmount} 並至「我的預約」填入帳號末五碼，教練確認後才算預約成功。`;
       } else if (s.memberType === 'PENDING_OLD') {
         extra = '\n\n※ 送出後將通知教練確認老客戶身分（免訂金），確認後即預約成功。';
       }
-      const body = `學員：${s.name}\n教練：${state.selectedCoach}\n時間：${dateStr.replace(/-/g, '/')} ${state.selectedSlot}${extra}`;
+      const body = `學員：${s.name}\n${state.selectedCourse ? `課程：${state.selectedCourse}\n` : ''}教練：${state.selectedCoach}\n時間：${dateStr.replace(/-/g, '/')} ${state.selectedSlot}${extra}`;
       openModal('確認送出預約', body, handleSubmitBooking);
     }
 
@@ -567,7 +594,8 @@
             studentName: state.selectedStudent.name,
             coachName: state.selectedCoach,
             dateStr,
-            timeSlot: state.selectedSlot
+            timeSlot: state.selectedSlot,
+            courseType: state.selectedCourse
           }
         });
         const msgType = res.bookingStatus === '已預約' ? 'success' : 'warn';
@@ -615,7 +643,7 @@
                 <input type="tel" id="lastFive_${b.rowIndex}" placeholder="輸入帳號末五碼" maxlength="5" inputmode="numeric"
                   value="${escapeHtml(b.lastFive || '')}" style="flex:1;padding:10px;font-size:15px;">
                 <button type="button" class="btn-primary" style="width:auto;margin-top:0;padding:10px 14px;font-size:14px;"
-                  onclick="handleSubmitPayment(${b.rowIndex}, '${escapeHtml(b.dateStr)}', '${escapeHtml(b.timeSlot)}', '${escapeHtml(b.studentName)}', this)">
+                  onclick="handleSubmitPayment(${b.rowIndex}, '${escapeJs(b.dateStr)}', '${escapeJs(b.timeSlot)}', '${escapeJs(b.studentName)}', this)">
                   ${b.lastFive ? '更新末五碼' : '回報已匯款'}
                 </button>
               </div>
@@ -629,11 +657,11 @@
                   ${escapeHtml(b.dateStr.replace(/-/g, '/'))} ${escapeHtml(b.timeSlot)}
                   <span class="status-tag ${tagCls}">${escapeHtml(b.status)}</span>
                 </div>
-                <div style="margin-top:4px;font-size:14px;color:#444;">學員：${escapeHtml(b.studentName)} ｜ 教練：${escapeHtml(b.coachName)}</div>
+                <div style="margin-top:4px;font-size:14px;color:#444;">學員：${escapeHtml(b.studentName)}${b.courseType ? `（${escapeHtml(b.courseType)}）` : ''} ｜ 教練：${escapeHtml(b.coachName)}</div>
               </div>
               ${paymentBox}
               ${b.canCancel
-                ? `<button type="button" class="btn-cancel" onclick="confirmCancel(${b.rowIndex}, '${escapeHtml(b.dateStr)}', '${escapeHtml(b.timeSlot)}')">取消預約（免扣堂）</button>`
+                ? `<button type="button" class="btn-cancel" onclick="confirmCancel(${b.rowIndex}, '${escapeJs(b.dateStr)}', '${escapeJs(b.timeSlot)}')">取消預約（免扣堂）</button>`
                 : `<button type="button" class="btn-cancel" disabled>無法自助取消（距上課不足 48 小時）</button>
                    <div class="notice">如需臨時請假，請直接私訊或致電馬場辦理（將依規定扣堂）。</div>`
               }
@@ -700,6 +728,11 @@
       } catch (err) {
         setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
       }
+    }
+
+    // 先處理成 JS 字串、再處理成 HTML 屬性，姓名裡有特殊符號也不會被當成程式執行
+    function escapeJs(str) {
+      return escapeHtml(String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, '\\n'));
     }
 
     function escapeHtml(str) {
