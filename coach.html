@@ -2,6 +2,8 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>教練快速審核｜馬場預約</title>
   <style>
@@ -150,7 +152,7 @@
       const isPending = (item.status === '待付訂金' || item.status === '待教練確認');
       const caseType = getCaseType(item);
       const dateDisplay = item.dateStr.replace(/-/g, '/');
-      const summary = `學員：${item.studentName}\n時間：${dateDisplay} ${item.timeSlot}\n教練：${item.coachName}`;
+      const summary = `學員：${item.studentName}${item.courseType ? `（${item.courseType}）` : ''}\n時間：${dateDisplay} ${item.timeSlot}\n教練：${item.coachName}`;
 
       let cardClass = 'type-deposit';
       let badgeHtml = `<span class="badge badge-deposit">💰 新客待收訂金 $500</span>`;
@@ -216,6 +218,7 @@
           <div class="info">
             <div><strong>學員：</strong>${escapeHtml(item.studentName)}（<a href="tel:${escapeHtml(item.phone)}">${escapeHtml(item.phone || '無電話')}</a>）</div>
             <div><strong>時間：</strong>${escapeHtml(dateDisplay)} ${escapeHtml(item.timeSlot)}</div>
+            ${item.courseType ? `<div><strong>課程：</strong>${escapeHtml(item.courseType)}</div>` : ''}
             <div><strong>教練：</strong>${escapeHtml(item.coachName)}</div>
             ${extraRow}
             ${item.note ? `<div class="note">備註：${escapeHtml(item.note)}</div>` : ''}
@@ -285,8 +288,9 @@
         .replace(/'/g, '&#39;');
     }
 
+    // 先處理成 JS 字串、再處理成 HTML 屬性，姓名裡有特殊符號也不會被當成程式執行
     function escapeJs(str) {
-      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n');
+      return escapeHtml(String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, '\\n'));
     }
 
     window.onload = loadPending;
