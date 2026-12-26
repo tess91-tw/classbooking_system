@@ -23,7 +23,7 @@
     .test-badge { background: #455a64; color: #fff; font-size: 11px; text-align: center; padding: 4px 8px; }
     .container { max-width: 480px; margin: 0 auto; padding: 16px; }
     .tabs { display: flex; background: #fff; border-radius: 10px; overflow: hidden; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
-    .tab { flex: 1; padding: 12px; text-align: center; font-weight: 600; cursor: pointer; color: var(--muted); border-bottom: 3px solid transparent; }
+    .tab { flex: 1 1 auto; white-space: nowrap; padding: 12px 6px; text-align: center; font-weight: 600; cursor: pointer; color: var(--muted); border-bottom: 3px solid transparent; }
     .tab.active { color: var(--primary); border-bottom-color: var(--primary); background: var(--primary-light); }
     .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
     .label { font-size: 14px; font-weight: 700; margin-bottom: 8px; color: var(--primary); display: block; }
@@ -169,6 +169,7 @@
       <div class="tabs">
         <div class="tab active" id="tabBook" onclick="switchTab('book')">📅 預約課程</div>
         <div class="tab" id="tabList" onclick="switchTab('list')">📋 我的預約</div>
+        <div class="tab hidden" id="tabBuy" onclick="switchTab('buy')">💳 購課</div>
       </div>
 
       <!-- 分頁 1：預約課程 -->
@@ -204,6 +205,29 @@
 
       <!-- 送出預約後的結果畫面 -->
       <div id="resultSection" class="card result-card hidden"></div>
+
+      <!-- 分頁 3：線上購課（有上架方案才會出現） -->
+      <div id="buySection" class="hidden">
+        <div id="buyHistory"></div>
+        <div class="card">
+          <span class="label">1. 幫誰購課</span>
+          <div id="buyStudents" class="pill-group"></div>
+        </div>
+        <div class="card">
+          <span class="label">2. 選擇課程</span>
+          <div id="buyPlans" class="pill-group"></div>
+        </div>
+        <div id="buyPay" class="card hidden">
+          <span class="label">3. 匯款後回報</span>
+          <div class="result-desc" style="text-align:left;" id="buyAmount"></div>
+          <div class="result-bank" id="buyBank" style="margin:10px 0 14px;"></div>
+          <label class="field-label" for="buyFive">您匯出帳號的末五碼</label>
+          <input type="tel" id="buyFive" placeholder="例：12345" maxlength="5" inputmode="numeric">
+        </div>
+        <div id="buyMsg" class="msg-box hidden"></div>
+        <button class="btn-primary" id="buyBtn" disabled onclick="confirmPurchase()">我已匯款，送出申請</button>
+        <p class="notice">教練核對入帳後，堂數才會加上，並用 LINE 通知您。</p>
+      </div>
 
       <!-- 分頁 2：我的預約、匯款回報與請假 -->
       <div id="listSection" class="hidden">
@@ -352,6 +376,8 @@
       state.depositAmount = data.depositAmount || 500;
       state.depositHours = data.depositHours || 2;
       state.newLimit = data.newLimit || 1;
+      state.plans = data.plans || [];
+      document.getElementById('tabBuy').classList.toggle('hidden', !state.plans.length);
       populateCoachSelect(state.coaches);
       document.getElementById('loadingView').classList.add('hidden');
 
@@ -669,6 +695,89 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    // ---- 線上購課 ----
+    function openBuy() {
+      state.buyStudent = state.selectedStudent;
+      state.buyPlan = null;
+      setBoxMsg('buyMsg', '');
+      renderBuy();
+      loadPurchases();
+    }
+
+    function renderBuy() {
+      document.getElementById('buyStudents').innerHTML = state.students.map((s, i) => `
+        <div class="pill ${state.buyStudent.name === s.name ? 'active' : ''}" onclick="state.buyStudent=state.students[${i}];renderBuy();">
+          ${escapeHtml(s.name)}${s.courseText ? `<small>剩餘 ${escapeHtml(s.courseText)}</small>` : ''}
+        </div>`).join('');
+      document.getElementById('buyPlans').innerHTML = state.plans.map((p, i) => `
+        <div class="pill ${state.buyPlan === p ? 'active' : ''}" onclick="state.buyPlan=state.plans[${i}];renderBuy();">
+          ${escapeHtml(p.type)} ${Number(p.count)} 堂<small>${money(p.price)}</small>
+        </div>`).join('');
+      const p = state.buyPlan;
+      document.getElementById('buyPay').classList.toggle('hidden', !p);
+      document.getElementById('buyBtn').disabled = !p;
+      if (p) {
+        document.getElementById('buyAmount').innerText = `請匯款 ${money(p.price)} 到以下帳號：`;
+        document.getElementById('buyBank').innerText = state.bankInfo;
+      }
+    }
+
+    function money(n) {
+      return '$' + Number(n).toLocaleString('en-US');
+    }
+
+    async function loadPurchases() {
+      const el = document.getElementById('buyHistory');
+      try {
+        const list = await callApi('getMyPurchases');
+        const waiting = list.filter(x => x.status === '待確認');
+        el.innerHTML = waiting.map(x => `
+          <div class="card"><div class="booking-item">
+            <div style="font-weight:700;font-size:15px;">${escapeHtml(x.courseType)} ${Number(x.count)} 堂 ${money(x.price)}<span class="status-tag tag-pending">等待教練核對</span></div>
+            <div style="margin-top:4px;font-size:13px;color:#444;">${escapeHtml(x.studentName)} ｜ ${escapeHtml(x.time)} 送出，請不要重複匯款</div>
+          </div></div>`).join('');
+      } catch (err) {
+        el.innerHTML = '';
+      }
+    }
+
+    function confirmPurchase() {
+      const five = document.getElementById('buyFive').value.trim();
+      if (!/^\d{5}$/.test(five)) {
+        setBoxMsg('buyMsg', '⚠️ 請輸入 5 位數字的帳號末五碼。', 'error');
+        return;
+      }
+      const p = state.buyPlan;
+      openModal('確認已完成匯款', `學員：${state.buyStudent.name}\n課程：${p.type} ${p.count} 堂\n金額：${money(p.price)}\n末五碼：${five}\n\n請確認已經匯款再送出。`, () => sendPurchase(five));
+    }
+
+    async function sendPurchase(five) {
+      const btn = document.getElementById('buyBtn');
+      const p = state.buyPlan;
+      btn.disabled = true;
+      btn.innerText = '送出中...';
+      setBoxMsg('buyMsg', '');
+      try {
+        await callApi('submitPurchase', { payload: { studentName: state.buyStudent.name, courseType: p.type, count: p.count, price: p.price, lastFive: five } });
+        document.getElementById('buyFive').value = '';
+        const row = (k, v) => `<div><span>${k}</span><span>${escapeHtml(v)}</span></div>`;
+        document.getElementById('resultSection').innerHTML = `
+          <div class="result-icon pending">…</div>
+          <div class="result-title">等待教練核對入帳</div>
+          <div class="result-desc">確認後堂數會自動加上，並用 LINE 通知您。\n請不要重複匯款。</div>
+          <div class="result-info">${row('學員', state.buyStudent.name)}${row('課程', `${p.type} ${p.count} 堂`)}${row('金額', money(p.price))}${row('末五碼', five)}</div>
+          <button type="button" class="btn-primary" onclick="bookAnother()">返回預約頁</button>`;
+        document.getElementById('buySection').classList.add('hidden');
+        document.getElementById('resultSection').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        setBoxMsg('buyMsg', '⚠️ ' + (err.message || err), 'error');
+      } finally {
+        btn.innerText = '我已匯款，送出申請';
+        btn.disabled = !state.buyPlan;
+      }
+    }
+
     function bookAnother() {
       switchTab('book');
       loadSlots();
@@ -678,9 +787,12 @@
     function switchTab(tab) {
       document.getElementById('tabBook').classList.toggle('active', tab === 'book');
       document.getElementById('tabList').classList.toggle('active', tab === 'list');
+      document.getElementById('tabBuy').classList.toggle('active', tab === 'buy');
+      document.getElementById('buySection').classList.toggle('hidden', tab !== 'buy');
       document.getElementById('resultSection').classList.add('hidden');
       document.getElementById('bookSection').classList.toggle('hidden', tab !== 'book');
       document.getElementById('listSection').classList.toggle('hidden', tab !== 'list');
+      if (tab === 'buy') openBuy();
       if (tab === 'list') {
         setBoxMsg('listMsg', '');
         loadMyBookings();
