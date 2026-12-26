@@ -99,6 +99,8 @@
     const params = new URLSearchParams(window.location.search);
     const coachKey = params.get('key') || '';
     const targetRow = params.get('row') || '';
+    const targetBuy = params.get('buy') || '';
+    let buyList = [];
     let showAllOthers = false;
     let cachedList = [];
     let pendingAction = null;
@@ -138,7 +140,8 @@
     document.getElementById('modalOkBtn').onclick = function() {
       const act = pendingAction;
       closeModal();
-      if (act) executeReview(act.rowIndex, act.decision);
+      if (act && act.buyId) executeBuyReview(act.buyId, act.decision);
+      else if (act) executeReview(act.rowIndex, act.decision);
     };
 
     function getCaseType(item) {
@@ -228,7 +231,61 @@
       `;
     }
 
+    function askBuy(id, decision) {
+      const x = buyList.find(b => b.id === id);
+      const text = `學員：${x.studentName}\n課程：${x.courseType} ${x.count} 堂\n金額：$${x.price.toLocaleString('en-US')}\n末五碼：${x.lastFive}`;
+      if (decision === 'APPROVE') {
+        askConfirm(0, decision, '銀行真的有入帳嗎？', `${x.duplicates.length ? '⚠️ 這組末五碼和金額之前申請過，請確認是不同筆匯款。\n\n' : ''}請確認銀行明細的金額和末五碼都相符。按下後會立刻加上堂數。\n\n${text}`, 'btn-deposit');
+      } else {
+        askConfirm(0, decision, '退回這筆申請', `不會加堂數，並通知學員查不到款項。\n\n${text}`, 'btn-reject');
+      }
+      pendingAction = { buyId: id, decision };
+    }
+
+    function renderBuyCard(x) {
+      const waiting = x.status === '待確認';
+      return `
+        <div class="card type-deposit" id="buy_${escapeHtml(x.id)}">
+          <span class="badge badge-deposit">💳 線上購課，待核對入帳</span>
+          <div class="info">
+            <div><strong>學員：</strong>${escapeHtml(x.studentName)}（<a href="tel:${escapeHtml(x.phone)}">${escapeHtml(x.phone || '無電話')}</a>）</div>
+            <div><strong>課程：</strong>${escapeHtml(x.courseType)} ${Number(x.count)} 堂</div>
+            <div><strong>應收金額：</strong><span style="font-weight:700;font-size:17px;">$${Number(x.price).toLocaleString('en-US')}</span></div>
+            <div><strong>匯款末五碼：</strong><span style="color:#c62828;font-weight:700;font-size:17px;">${escapeHtml(x.lastFive)}</span></div>
+            <div><strong>申請時間：</strong>${escapeHtml(x.time)}</div>
+            ${waiting && x.duplicates.length ? `<div class="note" style="background:#ffebee;color:#c62828;font-weight:700;">⚠️ 相同末五碼和金額的其他申請：<br>${x.duplicates.map(escapeHtml).join('<br>')}<br>請確認不是同一筆匯款。</div>` : ''}
+          </div>
+          ${waiting ? `
+            <button type="button" class="btn btn-deposit" onclick="askBuy('${escapeJs(x.id)}', 'APPROVE')">✅ 銀行已入帳，加上堂數</button>
+            <button type="button" class="btn btn-reject" onclick="askBuy('${escapeJs(x.id)}', 'REJECT')">❌ 查不到款項，退回</button>`
+            : `<div style="color:#3e6837;font-weight:700;text-align:center;padding:8px 0;">此筆已處理（${escapeHtml(x.status)}）</div>`}
+        </div>`;
+    }
+
+    async function executeBuyReview(id, decision) {
+      const card = document.getElementById(`buy_${id}`);
+      if (card) card.querySelectorAll('button').forEach(b => b.disabled = true);
+      try {
+        const res = await callApi('reviewPurchase', { coachKey, id, decision });
+        showBanner('✅ ' + res.message, false);
+      } catch (err) {
+        showBanner('⚠️ ' + err.message, true);
+      }
+      loadPending();
+    }
+
     function renderList() {
+      renderBookings();
+      const buys = targetBuy ? [...buyList].sort((a, b) => (b.id === targetBuy) - (a.id === targetBuy)) : buyList;
+      if (!buys.length) return;
+      const area = document.getElementById('listArea');
+      const buyHtml = buys.map(renderBuyCard).join('');
+      if (!cachedList.length) area.innerHTML = buyHtml;
+      else if (targetRow) area.innerHTML += buyHtml;
+      else area.innerHTML = buyHtml + area.innerHTML;
+    }
+
+    function renderBookings() {
       const area = document.getElementById('listArea');
       if (!cachedList.length) {
         area.innerHTML = '<div class="card" style="text-align:center;color:#666;">🎉 目前沒有待確認收款或待驗證的預約！</div>';
@@ -258,7 +315,11 @@
       }
 
       try {
-        cachedList = await callApi('getPendingBookings', { coachKey, rowIndex: targetRow });
+        [cachedList, buyList] = await Promise.all([
+          callApi('getPendingBookings', { coachKey, rowIndex: targetRow }),
+          callApi('getPurchaseRequests', { coachKey, id: targetBuy })
+        ]);
+        area.className = '';
         renderList();
       } catch (err) {
         area.innerHTML = `<div class="card" style="color:#c62828;">⚠️ 讀取失敗：${escapeHtml(err.message)}</div>`;
