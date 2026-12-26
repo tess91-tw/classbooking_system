@@ -33,6 +33,21 @@
     input[type="date"], input[type="tel"], input[type="text"], select {
       width: 100%; padding: 12px; font-size: 16px; border: 1.5px solid #d0d7ce; border-radius: 10px; background: #fff;
     }
+    /* iPhone 的日期欄有自己的最小寬度，會超出卡片 */
+    input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; min-height: 48px; }
+    .inline-hint { font-size: 13px; color: var(--warn); line-height: 1.5; margin-top: 8px; }
+    .result-card { text-align: center; padding: 28px 20px 20px; }
+    .result-icon { width: 60px; height: 60px; border-radius: 50%; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; background: var(--primary-light); color: var(--primary); }
+    .result-icon.pending { background: var(--warn-bg); color: var(--warn); }
+    .result-title { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+    .result-desc { text-wrap: balance; font-size: 14px; color: #555; line-height: 1.6; white-space: pre-line; }
+    .result-info { margin: 18px 0; padding: 4px 14px; background: var(--bg); border-radius: 10px; text-align: left; font-size: 14px; }
+    .result-info div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #e3e8e1; }
+    .result-info div:last-child { border-bottom: none; }
+    .result-info span:first-child { color: var(--muted); flex: none; }
+    .result-info span:last-child { font-weight: 600; text-align: right; }
+    .result-bank { margin-bottom: 18px; padding: 12px 14px; border: 1.5px solid #d0d7ce; border-radius: 10px; text-align: left; font-size: 14px; line-height: 1.7; white-space: pre-line; }
+    .result-card .btn-primary { display: block; text-decoration: none; margin: 0 0 10px; }
     .radio-card-group { display: flex; gap: 8px; }
     .radio-card {
       flex: 1; border: 1.5px solid #d0d7ce; border-radius: 10px; padding: 10px; text-align: center;
@@ -153,7 +168,7 @@
 
       <div class="tabs">
         <div class="tab active" id="tabBook" onclick="switchTab('book')">📅 預約課程</div>
-        <div class="tab" id="tabList" onclick="switchTab('list')">📋 我的預約 / 匯款回報</div>
+        <div class="tab" id="tabList" onclick="switchTab('list')">📋 我的預約</div>
       </div>
 
       <!-- 分頁 1：預約課程 -->
@@ -178,7 +193,7 @@
           <span class="label">3. 選擇上課日期與空檔</span>
         
           <input type="date" id="datePicker" onchange="loadSlots()">
-          <div id="sameDayNotice" class="msg-box msg-warn hidden" style="margin-top:10px; margin-bottom:0;"></div>
+          <div id="sameDayNotice" class="inline-hint hidden">今天的課需要教練同意才算預約成功。</div>
           <div id="slotContainer" style="margin-top: 14px;"></div>
         </div>
 
@@ -186,6 +201,9 @@
         <button class="btn-primary" id="submitBtn" disabled onclick="confirmSubmitBooking()">確認預約</button>
         <p class="notice">※ 如需取消，請於上課前 48 小時辦理，逾期將依規定扣堂。</p>
       </div>
+
+      <!-- 送出預約後的結果畫面 -->
+      <div id="resultSection" class="card result-card hidden"></div>
 
       <!-- 分頁 2：我的預約、匯款回報與請假 -->
       <div id="listSection" class="hidden">
@@ -211,6 +229,7 @@
     // ================= 必填設定區 =================
     const LIFF_ID = '2013149669-RzMjKvJ5';
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxIJy9EUHnnOIcO4CuW1BHYfjQPwB0VmyfkAE_Zbz5vNNnk2wjdR4s-N97LTbc1fynUQw/exec';
+    const STABLE_PHONE = '02-26427760';
     // ==============================================
 
     let state = {
@@ -332,6 +351,7 @@
       state.bankInfo = data.bankInfo || '';
       state.depositAmount = data.depositAmount || 500;
       state.depositHours = data.depositHours || 2;
+      state.newLimit = data.newLimit || 1;
       populateCoachSelect(state.coaches);
       document.getElementById('loadingView').classList.add('hidden');
 
@@ -355,6 +375,7 @@
       const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
       const picker = document.getElementById('datePicker');
       picker.min = toLocalYMD(today);
+      if (data.maxDays) picker.max = toLocalYMD(new Date(today.getFullYear(), today.getMonth(), today.getDate() + data.maxDays));
       if (!picker.value) picker.value = toLocalYMD(tomorrow);
 
       renderStudents();
@@ -447,7 +468,7 @@
       el.innerHTML = state.students.map((s, idx) => {
         let sub = s.courseText ? `剩餘 ${escapeHtml(s.courseText)}` : '既有學員';
         if (s.memberType === 'NEW') sub = `新客（須預付 $${state.depositAmount} 訂金）`;
-        else if (s.memberType === 'PENDING_OLD') sub = '老客戶（待教練確認）';
+        else if (s.memberType === 'PENDING_OLD') sub = '既有學員（待教練確認）';
         return `
           <div class="pill ${state.selectedStudent.name === s.name ? 'active' : ''}" onclick="selectStudent(${idx})">
             ${escapeHtml(s.name)}
@@ -462,7 +483,7 @@
       if (s && s.memberType === 'NEW') {
         setBoxMsg(
           'memberRuleNotice',
-          `💰 首次預約提醒：送出後僅先保留候補，須於 ${state.depositHours} 小時內匯款訂金 $${state.depositAmount}，完成後至「我的預約」填入帳號末五碼（免傳截圖），教練確認收款後即預約成功。\n\n${state.bankInfo}`,
+          `💰 首次預約提醒：送出後僅先保留候補，須於 ${state.depositHours} 小時內匯款訂金 $${state.depositAmount}，完成後至「我的預約」填入帳號末五碼（免傳截圖），教練確認收款後即預約成功。一次只能保留 ${state.newLimit || 1} 堂。`,
           'warn'
         );
       } else if (s && s.memberType === 'PENDING_OLD') {
@@ -519,18 +540,14 @@
       loadSlots();
     }
 
-    async function loadSlots(keepMsg = false) {
+    async function loadSlots() {
       const dateStr = document.getElementById('datePicker').value;
       if (!dateStr || !state.selectedCoach) return;
 
-      if (dateStr === toLocalYMD(new Date())) {
-        setBoxMsg('sameDayNotice', '📞 當日預約請先電話聯絡洪教練 02-26427760，送出申請後須待教練同意才算預約成功。', 'warn');
-      } else {
-        setBoxMsg('sameDayNotice', '');
-      }
+      document.getElementById('sameDayNotice').classList.toggle('hidden', dateStr !== toLocalYMD(new Date()));
 
       state.selectedSlot = '';
-      if (!keepMsg) setBoxMsg('bookMsg', '');
+      setBoxMsg('bookMsg', '');
       document.getElementById('submitBtn').disabled = true;
       const container = document.getElementById('slotContainer');
       container.innerHTML = '<div class="loading" style="padding:12px;">讀取空檔中...</div>';
@@ -574,7 +591,9 @@
       if (s.memberType === 'NEW') {
         extra = `\n\n※ 首次預約送出後為候補保留，須於 ${state.depositHours} 小時內匯款訂金 $${state.depositAmount} 並至「我的預約」填入帳號末五碼，教練確認後才算預約成功。`;
       } else if (s.memberType === 'PENDING_OLD') {
-        extra = '\n\n※ 送出後將通知教練確認老客戶身分（免訂金），確認後即預約成功。';
+        extra = '\n\n※ 送出後將通知教練確認既有學員身分（免訂金），確認後即預約成功。';
+      } else if (dateStr === toLocalYMD(new Date())) {
+        extra = '\n\n※ 今天的課需要教練同意才算預約成功。';
       }
       const body = `學員：${s.name}\n${state.selectedCourse ? `課程：${state.selectedCourse}\n` : ''}教練：${state.selectedCoach}\n時間：${dateStr.replace(/-/g, '/')} ${state.selectedSlot}${extra}`;
       openModal('確認送出預約', body, handleSubmitBooking);
@@ -598,22 +617,68 @@
             courseType: state.selectedCourse
           }
         });
-        const msgType = res.bookingStatus === '已預約' ? 'success' : 'warn';
-        const prefix = res.bookingStatus === '已預約' ? '✅ ' : '⏳ ';
-        setBoxMsg('globalBanner', prefix + res.message, msgType);
-        setBoxMsg('bookMsg', prefix + res.message, msgType);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        showResult(res.bookingStatus, dateStr);
       } catch (err) {
+        await loadSlots(); // 時段可能剛被約走，先更新空檔再顯示原因
         setBoxMsg('bookMsg', '⚠️ ' + (err.message || err), 'error');
       } finally {
         btn.innerText = '確認預約';
-        loadSlots(true);
       }
+    }
+
+    // 送出後只留一個畫面：結果、預約內容、下一步
+    function showResult(status, dateStr) {
+      const s = state.selectedStudent;
+      const isToday = dateStr === toLocalYMD(new Date());
+      const listBtn = (text, cls) => `<button type="button" class="${cls}" onclick="switchTab('list')">${text}</button>`;
+      let view;
+      if (status === '已預約') {
+        view = { ok: true, title: '預約成功', desc: '確認訊息已傳到您的 LINE。\n如需取消，請在上課前 48 小時辦理。', extra: '', main: listBtn('查看我的預約', 'btn-primary') };
+      } else if (status === '待付訂金') {
+        view = {
+          title: '已為您保留時段',
+          desc: `請在 ${state.depositHours} 小時內匯款訂金 $${state.depositAmount}，並回報帳號末五碼。\n逾時未回報，時段會自動釋出。`,
+          extra: `<div class="result-bank">${escapeHtml(state.bankInfo)}</div>`,
+          main: listBtn('匯款後，回報末五碼', 'btn-primary')
+        };
+      } else {
+        view = {
+          title: '等待教練確認',
+          desc: isToday ? '今天的課請來電確認，教練同意後會用 LINE 通知您。' : '教練確認後會用 LINE 通知您，不用重複預約。',
+          extra: '',
+          main: isToday ? `<a class="btn-primary" href="tel:${STABLE_PHONE.replace(/\D/g, '')}">撥打 ${STABLE_PHONE}</a>` : listBtn('查看我的預約', 'btn-primary')
+        };
+      }
+      const row = (k, v) => `<div><span>${k}</span><span>${escapeHtml(v)}</span></div>`;
+      document.getElementById('resultSection').innerHTML = `
+        <div class="result-icon ${view.ok ? '' : 'pending'}">${view.ok ? '✓' : '…'}</div>
+        <div class="result-title">${view.title}</div>
+        <div class="result-desc">${escapeHtml(view.desc)}</div>
+        <div class="result-info">
+          ${row('學員', s.name + (state.selectedCourse ? `（${state.selectedCourse}）` : ''))}
+          ${row('時間', `${dateStr.replace(/-/g, '/')} ${state.selectedSlot}`)}
+          ${row('教練', state.selectedCoach)}
+        </div>
+        ${view.extra}
+        ${view.main}
+        <button type="button" class="btn-secondary" onclick="bookAnother()">返回預約頁</button>
+      `;
+      setBoxMsg('globalBanner', '');
+      document.getElementById('bookSection').classList.add('hidden');
+      document.getElementById('resultSection').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function bookAnother() {
+      switchTab('book');
+      loadSlots();
+      window.scrollTo({ top: 0 });
     }
 
     function switchTab(tab) {
       document.getElementById('tabBook').classList.toggle('active', tab === 'book');
       document.getElementById('tabList').classList.toggle('active', tab === 'list');
+      document.getElementById('resultSection').classList.add('hidden');
       document.getElementById('bookSection').classList.toggle('hidden', tab !== 'book');
       document.getElementById('listSection').classList.toggle('hidden', tab !== 'list');
       if (tab === 'list') {
