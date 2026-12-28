@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>衛斯李馬場線上預約系統</title>
+  <link rel="preconnect" href="https://script.google.com" crossorigin>
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+  <link rel="preconnect" href="https://api.line.me" crossorigin>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     :root {
@@ -185,17 +188,28 @@
           <div id="coursePills" class="pill-group"></div>
         </div>
 
-        <div class="card">
+        <div id="peopleCard" class="card hidden">
+          <span class="label">幾位一起上課（同一個時段）</span>
+          <div id="peoplePills" class="pill-group"></div>
+          <div id="peopleHint" class="inline-hint hidden"></div>
+        </div>
+
+        <div id="coachCard" class="card">
           <span class="label">2. 選擇教練</span>
           <div id="coachPills" class="pill-group"></div>
         </div>
 
         <div class="card">
-          <span class="label">3. 選擇上課日期與空檔</span>
+          <span class="label" id="dateLabel">3. 選擇上課日期與空檔</span>
         
           <input type="date" id="datePicker" onchange="loadSlots()">
           <div id="sameDayNotice" class="inline-hint hidden">今天的課需要教練同意才算預約成功。</div>
           <div id="slotContainer" style="margin-top: 14px;"></div>
+        </div>
+
+        <div id="groupCoachCard" class="card hidden">
+          <span class="label" id="groupCoachLabel"></span>
+          <div id="groupCoachPills" class="pill-group"></div>
         </div>
 
         <div id="bookMsg" class="msg-box hidden"></div>
@@ -343,21 +357,75 @@
           liff.login({ redirectUri: window.location.href });
           return;
         }
-        const profile = await liff.getProfile();
-        state.lineUserId = profile.userId;
+        const context = liff.getContext && liff.getContext();
+        state.lineUserId = (context && context.userId) || (await liff.getProfile()).userId;
 
         if (!state.lineUserId) {
           showStatus('⚠️ 無法取得 LINE UID，請確認 LIFF 的 Scopes 已勾選 profile。', true);
           return;
         }
 
-        showStatus('正在讀取學員資料...');
-        const data = await callApi('getInitData', { lineUserId: state.lineUserId });
-        renderInit(data);
+        // 先顯示上次看到的畫面，同時在背景更新，不用每次都等
+        const saved = loadSaved();
+        if (saved) renderInit(saved);
+        else showStatus('正在讀取學員資料...');
+        try {
+          const data = await callApi('getInitData', { lineUserId: state.lineUserId });
+          if (saved) refreshInit(data);
+          else renderInit(data);
+          saveInit(data);
+          if (data.isBound) fetchBookings().catch(() => {}); // 先在背景讀好「我的預約」
+        } catch (err) {
+          if (!saved) throw err;
+          setBoxMsg('globalBanner', '⚠️ 沒有更新成功：' + (err.message || err), 'error');
+        }
       } catch (err) {
         showStatus('⚠️ 載入失敗：' + (err.message || err), true);
       }
     };
+
+    // 只存在學員自己的手機，不存電話和匯款帳號
+    function saveInit(data) {
+      try {
+        if (!data.isBound) return localStorage.removeItem('stable_init');
+        const students = data.students.map(({ phone, ...rest }) => rest);
+        localStorage.setItem('stable_init', JSON.stringify({ uid: state.lineUserId, at: Date.now(), data: { ...data, students, bankInfo: '', plans: [] } }));
+      } catch (e) { /* 手機不允許儲存就每次重新讀取 */ }
+    }
+
+    function loadSaved() {
+      try {
+        const s = JSON.parse(localStorage.getItem('stable_init') || 'null');
+        return s && s.uid === state.lineUserId && Date.now() - s.at < 7 * 86400000 && s.data.calendar ? s.data : null;
+      } catch (e) { return null; }
+    }
+
+    // 背景更新完成：學員已經選好的教練、日期、時段都保留
+    function refreshInit(data) {
+      if (!data.isBound || !state.selectedStudent || !data.students.some(s => s.name === state.selectedStudent.name)) return renderInit(data);
+      const coach = state.selectedCoach;
+      applyInit(data);
+      state.selectedStudent = data.students.find(s => s.name === state.selectedStudent.name);
+      state.selectedCoach = state.coaches.includes(coach) ? coach : (state.coaches[0] || '');
+      renderStudents();
+      renderCoaches();
+      showSlots(true);
+    }
+
+    function applyInit(data) {
+      state.coaches = data.coaches || [];
+      state.bankInfo = data.bankInfo || '';
+      state.depositAmount = data.depositAmount || 500;
+      state.depositHours = data.depositHours || 2;
+      state.newLimit = data.newLimit || 1;
+      state.plans = data.plans || [];
+      state.groupMax = data.groupMax || 1;
+      state.students = data.students || [];
+      state.calendar = data.calendar || null;
+      state.calendarAt = Date.now();
+      document.getElementById('tabBuy').classList.toggle('hidden', !state.plans.length);
+      populateCoachSelect(state.coaches);
+    }
 
     function populateCoachSelect(coaches) {
       const sel = document.getElementById('regCoach');
@@ -371,14 +439,7 @@
     }
 
     function renderInit(data, bannerMsg, bannerType) {
-      state.coaches = data.coaches || [];
-      state.bankInfo = data.bankInfo || '';
-      state.depositAmount = data.depositAmount || 500;
-      state.depositHours = data.depositHours || 2;
-      state.newLimit = data.newLimit || 1;
-      state.plans = data.plans || [];
-      document.getElementById('tabBuy').classList.toggle('hidden', !state.plans.length);
-      populateCoachSelect(state.coaches);
+      applyInit(data);
       document.getElementById('loadingView').classList.add('hidden');
 
       if (!data.isBound) {
@@ -393,8 +454,8 @@
       document.getElementById('mainView').classList.remove('hidden');
       setBoxMsg('globalBanner', bannerMsg || '', bannerType || 'success');
 
-      state.students = data.students;
       state.selectedStudent = data.students[0];
+      state.people = 1;
       state.selectedCoach = state.selectedStudent.defaultCoach || state.coaches[0] || '';
 
       const today = new Date();
@@ -504,6 +565,7 @@
       }).join('');
 
       renderCourses();
+      renderPeople();
 
       const s = state.selectedStudent;
       if (s && s.memberType === 'NEW') {
@@ -543,6 +605,7 @@
     }
 
     function selectStudent(idx) {
+      state.people = 1;
       state.selectedCourse = '';
       state.selectedStudent = state.students[idx];
       if (state.selectedStudent.defaultCoach && state.coaches.includes(state.selectedStudent.defaultCoach)) {
@@ -551,6 +614,73 @@
       }
       renderStudents();
       loadSlots();
+    }
+
+    // 已購課、剩 2 堂以上的學員，才會看到人數選擇
+    function peopleMax() {
+      const s = state.selectedStudent;
+      if (!state.calendar || !s || s.memberType !== 'VERIFIED' || !(s.totalPurchased > 0)) return 1;
+      return Math.max(1, Math.min(state.groupMax || 1, s.remaining, state.coaches.length));
+    }
+
+    function renderPeople() {
+      const max = peopleMax();
+      if (!state.people || state.people > max) state.people = 1;
+      const many = state.people > 1;
+      document.getElementById('peopleCard').classList.toggle('hidden', max < 2);
+      document.getElementById('coachCard').classList.toggle('hidden', many);
+      document.getElementById('dateLabel').innerText = `${many ? 2 : 3}. 選擇上課日期與空檔`;
+      document.getElementById('peoplePills').innerHTML = Array.from({ length: max }, (_, i) => i + 1).map(n => `
+        <div class="pill ${state.people === n ? 'active' : ''}" onclick="selectPeople(${n})">${n} 位</div>`).join('');
+      const hint = document.getElementById('peopleHint');
+      hint.classList.toggle('hidden', !many);
+      hint.innerText = many ? `每位各配一位教練，上完課共扣 ${state.people} 堂。` : '';
+      if (!many) document.getElementById('groupCoachCard').classList.add('hidden');
+    }
+
+    function selectPeople(n) {
+      state.people = n;
+      renderPeople();
+      loadSlots();
+    }
+
+    function freeCoaches(dateStr, time) {
+      return state.coaches.filter(c => slotsOf(dateStr, c).slots.some(s => s.time === time && s.available));
+    }
+
+    // 多人：看每個時段還有幾位教練有空
+    function groupSlots(dateStr) {
+      const cal = state.calendar;
+      if (cal.closed[dateStr]) return { closed: true, reason: cal.closed[dateStr], slots: [] };
+      if (dateStr <= toLocalYMD(new Date())) return { closed: true, reason: `今天要多人一起上課，請來電 ${STABLE_PHONE}`, slots: [] };
+      return {
+        closed: false,
+        slots: cal.timeSlots.map(t => {
+          const n = freeCoaches(dateStr, t).length;
+          return { time: t, available: n >= state.people, reason: n >= state.people ? '可預約' : n ? `只剩 ${n} 位教練` : '已額滿' };
+        })
+      };
+    }
+
+    function renderGroupCoaches() {
+      const show = state.people > 1 && !!state.selectedSlot;
+      document.getElementById('groupCoachCard').classList.toggle('hidden', !show);
+      if (!show) return;
+      const free = freeCoaches(document.getElementById('datePicker').value, state.selectedSlot);
+      const kept = (state.groupCoaches || []).filter(c => free.includes(c)).slice(0, state.people);
+      state.groupCoaches = kept;
+      document.getElementById('groupCoachLabel').innerText = `3. 選擇 ${state.people} 位教練（已選 ${kept.length} 位）`;
+      document.getElementById('groupCoachPills').innerHTML = free.map(c => `
+        <div class="pill ${kept.includes(c) ? 'active' : ''}" onclick="toggleGroupCoach(${state.coaches.indexOf(c)})">${escapeHtml(c)}</div>`).join('');
+      document.getElementById('submitBtn').disabled = kept.length !== state.people;
+    }
+
+    function toggleGroupCoach(idx) {
+      const c = state.coaches[idx];
+      const list = state.groupCoaches;
+      if (list.includes(c)) state.groupCoaches = list.filter(x => x !== c);
+      else state.groupCoaches = list.length < state.people ? [...list, c] : [...list.slice(1), c]; // 選滿了就換掉最早選的
+      renderGroupCoaches();
     }
 
     function renderCoaches() {
@@ -566,43 +696,108 @@
       loadSlots();
     }
 
+    function slotsOf(dateStr, coach) {
+      const cal = state.calendar;
+      if (!cal || dateStr < cal.from) return null;
+      if (cal.closed[dateStr]) return { closed: true, reason: cal.closed[dateStr], slots: [] };
+      const busy = (cal.busy[coach] || {})[dateStr] || {};
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return {
+        closed: false,
+        slots: cal.timeSlots.map(t => {
+          const [hh, mm] = t.split(':').map(Number);
+          const reason = busy[t] || (new Date(y, m - 1, d, hh, mm) <= new Date() ? '已過時段' : '');
+          return { time: t, available: !reason, reason: reason || '可預約' };
+        })
+      };
+    }
+
+    // 換日期、換教練：手上有空檔資料就立刻顯示，超過 30 秒再到背景更新
     async function loadSlots() {
+      if (!state.calendar) return fetchSlots();
+      showSlots(false);
+      if (Date.now() - state.calendarAt > 30000) refreshCalendar();
+    }
+
+    async function refreshCalendar() {
+      state.calendarAt = Date.now();
+      try {
+        state.calendar = await callApi('getCalendar');
+        showSlots(true);
+      } catch (e) { /* 更新失敗就沿用手上的，送出時伺服器會再檢查 */ }
+    }
+
+    function showSlots(keep) {
       const dateStr = document.getElementById('datePicker').value;
       if (!dateStr || !state.selectedCoach) return;
+      const day = slotsOf(dateStr, state.selectedCoach);
+      const res = day && state.people > 1 ? groupSlots(dateStr) : day;
+      if (!res) { if (!keep) fetchSlots(); return; }
+      const picked = keep ? state.selectedSlot : '';
+      const pickedCoaches = state.groupCoaches;
+      paintSlots(dateStr, res);
+      if (!picked) return;
+      const idx = state.currentSlots.findIndex(s => s.time === picked && s.available);
+      if (idx >= 0) selectSlot(idx, document.querySelectorAll('.slot-btn')[idx], pickedCoaches);
+      else setBoxMsg('bookMsg', `⚠️ ${picked} 剛剛被約走了，請選其他時段。`, 'error');
+    }
 
+    function paintSlots(dateStr, res) {
       document.getElementById('sameDayNotice').classList.toggle('hidden', dateStr !== toLocalYMD(new Date()));
+      state.selectedSlot = '';
+      renderGroupCoaches();
+      setBoxMsg('bookMsg', '');
+      document.getElementById('submitBtn').disabled = true;
+      const container = document.getElementById('slotContainer');
+      state.currentSlots = res.closed ? [] : (res.slots || []);
+      if (res.closed) {
+        container.innerHTML = `<div class="alert-box">🚫 ${escapeHtml(res.reason)}，請選擇其他日期</div>`;
+        return;
+      }
+      container.innerHTML = '<div class="slot-grid">' + state.currentSlots.map((s, idx) => `
+        <button type="button" class="slot-btn ${s.available ? '' : 'disabled'}"
+          ${s.available ? `onclick="selectSlot(${idx}, this)"` : 'disabled'}>
+          ${escapeHtml(s.time)}<span>${escapeHtml(s.reason)}</span>
+        </button>
+      `).join('') + '</div>';
+    }
 
+    // 沒有空檔資料時（例如後端還沒更新），照舊逐日查詢
+    async function fetchSlots() {
+      const dateStr = document.getElementById('datePicker').value;
+      const coach = state.selectedCoach;
+      if (!dateStr || !coach) return;
       state.selectedSlot = '';
       setBoxMsg('bookMsg', '');
       document.getElementById('submitBtn').disabled = true;
       const container = document.getElementById('slotContainer');
       container.innerHTML = '<div class="loading" style="padding:12px;">讀取空檔中...</div>';
-
+      const still = () => document.getElementById('datePicker').value === dateStr && state.selectedCoach === coach;
       try {
-        const res = await callApi('getAvailableSlots', { dateStr, coachName: state.selectedCoach });
-        if (res.closed) {
-          state.currentSlots = [];
-          container.innerHTML = `<div class="alert-box">🚫 ${escapeHtml(res.reason)}，請選擇其他日期</div>`;
-          return;
-        }
-        state.currentSlots = res.slots || [];
-        container.innerHTML = '<div class="slot-grid">' + state.currentSlots.map((s, idx) => `
-          <button type="button" class="slot-btn ${s.available ? '' : 'disabled'}"
-            ${s.available ? `onclick="selectSlot(${idx}, this)"` : 'disabled'}>
-            ${escapeHtml(s.time)}<span>${escapeHtml(s.reason)}</span>
-          </button>
-        `).join('') + '</div>';
+        const res = await callApi('getAvailableSlots', { dateStr, coachName: coach });
+        if (still()) paintSlots(dateStr, res);
       } catch (err) {
-        container.innerHTML = `<div class="alert-box">讀取失敗：${escapeHtml(err.message || err)}</div>`;
+        if (still()) container.innerHTML = `<div class="alert-box">讀取失敗：${escapeHtml(err.message || err)}</div>`;
       }
     }
 
-    function selectSlot(idx, btnEl) {
+    function selectSlot(idx, btnEl, coaches) {
       state.selectedSlot = state.currentSlots[idx].time;
       document.querySelectorAll('.slot-btn').forEach(b => b.classList.remove('selected'));
       btnEl.classList.add('selected');
       document.getElementById('submitBtn').disabled = false;
       setBoxMsg('bookMsg', '');
+      if (state.people > 1) {
+        // 先幫忙選好，常上的教練優先
+        const free = freeCoaches(document.getElementById('datePicker').value, state.selectedSlot);
+        const usual = state.selectedStudent.defaultCoach;
+        state.groupCoaches = coaches || [...free.filter(c => c === usual), ...free.filter(c => c !== usual)].slice(0, state.people);
+        renderGroupCoaches();
+      }
+    }
+
+    function coachText() {
+      return state.people > 1 ? state.groupCoaches.join('、') : state.selectedCoach;
     }
 
     function confirmSubmitBooking() {
@@ -621,7 +816,8 @@
       } else if (dateStr === toLocalYMD(new Date())) {
         extra = '\n\n※ 今天的課需要教練同意才算預約成功。';
       }
-      const body = `學員：${s.name}\n${state.selectedCourse ? `課程：${state.selectedCourse}\n` : ''}教練：${state.selectedCoach}\n時間：${dateStr.replace(/-/g, '/')} ${state.selectedSlot}${extra}`;
+      if (state.people > 1) extra = `\n\n上完課共扣 ${state.people} 堂。\n（如需取消請於 48 小時前辦理，否則每位各扣 1 堂）`;
+      const body = `學員：${s.name}${state.people > 1 ? `（${state.people} 位一起）` : ''}\n${state.selectedCourse ? `課程：${state.selectedCourse}\n` : ''}教練：${coachText()}\n時間：${dateStr.replace(/-/g, '/')} ${state.selectedSlot}${extra}`;
       openModal('確認送出預約', body, handleSubmitBooking);
     }
 
@@ -633,8 +829,10 @@
       setBoxMsg('bookMsg', '');
 
       try {
-        const res = await callApi('submitBooking', {
+        const many = state.people > 1;
+        const res = await callApi(many ? 'submitGroupBooking' : 'submitBooking', {
           payload: {
+            ...(many ? { coachNames: state.groupCoaches } : {}),
             lineUserId: state.lineUserId,
             studentName: state.selectedStudent.name,
             coachName: state.selectedCoach,
@@ -644,8 +842,12 @@
           }
         });
         showResult(res.bookingStatus, dateStr);
+        state.bookings = null; // 有新預約，下次打開「我的預約」要重讀
+        if (state.calendar) refreshCalendar();
       } catch (err) {
-        await loadSlots(); // 時段可能剛被約走，先更新空檔再顯示原因
+        state.selectedSlot = '';
+        if (state.calendar) await refreshCalendar(); // 時段可能剛被約走，先更新空檔再顯示原因
+        else await fetchSlots();
         setBoxMsg('bookMsg', '⚠️ ' + (err.message || err), 'error');
       } finally {
         btn.innerText = '確認預約';
@@ -681,9 +883,9 @@
         <div class="result-title">${view.title}</div>
         <div class="result-desc">${escapeHtml(view.desc)}</div>
         <div class="result-info">
-          ${row('學員', s.name + (state.selectedCourse ? `（${state.selectedCourse}）` : ''))}
+          ${row('學員', s.name + (state.selectedCourse ? `（${state.selectedCourse}）` : '') + (state.people > 1 ? `，${state.people} 位一起` : ''))}
           ${row('時間', `${dateStr.replace(/-/g, '/')} ${state.selectedSlot}`)}
-          ${row('教練', state.selectedCoach)}
+          ${row('教練', coachText())}
         </div>
         ${view.extra}
         ${view.main}
@@ -799,16 +1001,59 @@
       }
     }
 
-    async function loadMyBookings() {
+    async function fetchBookings() {
+      const list = await callApi('getMyBookings', { lineUserId: state.lineUserId });
+      state.bookings = list;
+      state.bookingsAt = Date.now();
+      return list;
+    }
+
+    // 手上有資料就先顯示，再到背景更新
+    async function loadMyBookings(fresh) {
       const container = document.getElementById('bookingListContainer');
-      container.innerHTML = '<div class="loading">讀取預約紀錄中...</div>';
+      const quick = state.bookings && !fresh;
+      if (quick) paintBookings(state.bookings);
+      else container.innerHTML = '<div class="loading">讀取預約紀錄中...</div>';
+      if (quick && Date.now() - state.bookingsAt < 30000) return;
       try {
-        const list = await callApi('getMyBookings', { lineUserId: state.lineUserId });
-        if (!list.length) {
-          container.innerHTML = '<div class="card" style="text-align:center;color:#666;">目前沒有即將到來的預約課程</div>';
-          return;
-        }
-        container.innerHTML = list.map(b => {
+        const before = JSON.stringify(state.bookings || null);
+        const list = await fetchBookings();
+        if (!quick || JSON.stringify(list) !== before) paintBookings(list);
+      } catch (err) {
+        if (!quick) container.innerHTML = `<div class="alert-box">讀取失敗：${escapeHtml(err.message || err)}</div>`;
+      }
+    }
+
+    function paintBookings(all) {
+      const container = document.getElementById('bookingListContainer');
+      const left = state.students.filter(s => s.courseText).map(s => `<div><span>${escapeHtml(s.name)}</span><span>剩餘 ${escapeHtml(s.courseText)}</span></div>`).join('');
+      const list = all.filter(b => !b.past);
+      const past = all.filter(b => b.past);
+      const head = t => `<div class="label" style="margin:18px 4px 10px;">${t}</div>`;
+      container.innerHTML = (left ? `<div class="card result-info" style="margin-bottom:0;">${left}</div>` : '')
+        + head('還沒上的課')
+        + (list.length ? bookingCards(list) : '<div class="card" style="text-align:center;color:#666;">目前沒有即將到來的預約課程</div>')
+        + (past.length ? head('最近 7 天') + `<div class="card">${past.map(pastLine).join('')}</div>` : '');
+    }
+
+    function pastLine(b) {
+      const tag = { '已完課': ['tag-ok', '已完課'], '當天取消': ['tag-pending', '當天取消，扣 1 堂'] }[b.status] || ['tag-pending', '等教練點名'];
+      return `<div class="booking-item" style="margin:6px 0 12px;">
+        <div style="font-weight:700;font-size:15px;">${escapeHtml(b.dateStr.replace(/-/g, '/'))} ${escapeHtml(b.timeSlot)}<span class="status-tag ${tag[0]}">${tag[1]}</span></div>
+        <div style="margin-top:4px;font-size:13px;color:#444;">${escapeHtml(b.studentName)}${b.courseType ? `（${escapeHtml(b.courseType)}）` : ''} ｜ ${escapeHtml(b.coachName)}</div>
+      </div>`;
+    }
+
+    function bookingCards(list) {
+        // 同一位學員、同一個時段的多堂課，合成一張卡片
+        const groups = {};
+        list.forEach(b => {
+          const key = b.status === '已預約' ? `${b.dateStr}|${b.timeSlot}|${b.studentName}` : `row${b.rowIndex}`;
+          (groups[key] = groups[key] || []).push(b);
+        });
+        return Object.values(groups).map(g => {
+          if (g.length > 1) return groupCard(g);
+          const b = g[0];
           const tagCls = b.status === '已預約' ? 'tag-ok' : 'tag-pending';
           const paymentBox = b.status === '待付訂金' ? `
             <div style="margin-top:12px;padding:12px;background:#fff8e1;border-radius:10px;border:1px solid #ffe082;">
@@ -845,9 +1090,42 @@
             </div>
           `;
         }).join('');
-      } catch (err) {
-        container.innerHTML = `<div class="alert-box">讀取失敗：${escapeHtml(err.message || err)}</div>`;
-      }
+    }
+
+    function groupCard(g) {
+      const b = g[0];
+      const call = (rows, who) => `confirmCancelGroup([${rows.map(x => Number(x.rowIndex)).join(',')}], '${escapeJs(b.dateStr)}', '${escapeJs(b.timeSlot)}', '${escapeJs(who)}')`;
+      return `
+        <div class="card">
+          <div class="booking-item">
+            <div style="font-weight:700;font-size:16px;">
+              ${escapeHtml(b.dateStr.replace(/-/g, '/'))} ${escapeHtml(b.timeSlot)}
+              <span class="status-tag tag-ok">已預約</span>
+            </div>
+            <div style="margin-top:4px;font-size:14px;color:#444;">學員：${escapeHtml(b.studentName)}，${g.length} 位一起</div>
+            <div style="margin-top:4px;font-size:14px;color:#444;">教練：${escapeHtml(g.map(x => x.coachName).join('、'))}</div>
+          </div>
+          ${b.canCancel ? `
+            <button type="button" class="btn-cancel" onclick="${call(g, '')}">全部取消（免扣堂）</button>
+            <div class="notice" style="margin-top:12px;">只有一位不能來：</div>
+            <div class="pill-group" style="margin-top:6px;">${g.map(x => `<div class="pill" onclick="${call([x], x.coachName)}">取消 ${escapeHtml(x.coachName)}</div>`).join('')}</div>`
+          : `<button type="button" class="btn-cancel" disabled>無法自助取消（距上課不足 48 小時）</button>
+            <div class="notice">如需臨時請假，請直接私訊或致電馬場辦理（將依規定扣堂）。</div>`}
+        </div>`;
+    }
+
+    function confirmCancelGroup(rows, dateStr, timeSlot, who) {
+      openModal('確認取消預約', `確定要取消 ${dateStr.replace(/-/g, '/')} ${timeSlot} ${who ? `${who}的這一堂` : `全部 ${rows.length} 堂`}嗎？`, async () => {
+        setBoxMsg('listMsg', '取消處理中...', 'warn');
+        try {
+          const res = await callApi('cancelGroupBooking', { rowIndexes: rows });
+          setBoxMsg('listMsg', '✅ ' + res.message, 'success');
+        } catch (err) {
+          setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
+        }
+        loadMyBookings(true);
+        if (state.calendar) refreshCalendar();
+      });
     }
 
     async function handleSubmitPayment(rowIndex, dateStr, timeSlot, studentName, btnEl) {
@@ -880,7 +1158,7 @@
         }
 
         setBoxMsg('listMsg', '✅ ' + res.message, 'success');
-        loadMyBookings();
+        loadMyBookings(true);
       } catch (err) {
         setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
         btnEl.disabled = false;
@@ -901,7 +1179,7 @@
       try {
         const res = await callApi('cancelBooking', { lineUserId: state.lineUserId, rowIndex });
         setBoxMsg('listMsg', '✅ ' + res.message, 'success');
-        loadMyBookings();
+        loadMyBookings(true);
       } catch (err) {
         setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
       }
