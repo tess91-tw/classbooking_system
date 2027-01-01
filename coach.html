@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>教練快速審核｜馬場預約</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>教練手機課表｜馬場預約</title>
   <style>
     :root {
       --primary: #3e6837;
@@ -70,13 +70,87 @@
     .modal-actions { display: flex; gap: 10px; }
     .modal-actions button { flex: 1; margin-top: 0; padding: 12px; font-size: 15px; border-radius: 10px; font-weight: 700; cursor: pointer; }
     .btn-modal-cancel { background: #fff; color: #555; border: 1.5px solid #ccc; }
+
+    /* 分頁 */
+    .tabs { display: flex; position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid #d5dbd2; }
+    .tabs button { flex: 1; min-height: 54px; border: none; background: none; font-size: 19px; font-weight: 700; color: #555; border-bottom: 4px solid transparent; cursor: pointer; }
+    .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
+    .count { display: inline-block; min-width: 24px; padding: 1px 7px; border-radius: 12px; background: var(--danger); color: #fff; font-size: 15px; }
+
+    /* 每日課表：字放大，方便看 */
+    .datebar { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+    .datebar button { min-width: 56px; min-height: 56px; border: 1.5px solid #9aa79a; border-radius: 10px; background: #fff; font-size: 22px; font-weight: 700; color: #222; cursor: pointer; }
+    .datebox { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; background: #fff; border: 1.5px solid #9aa79a; border-radius: 10px; font-size: 22px; font-weight: 700; }
+    .datebox input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+    .dayinfo { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 17px; color: #333; margin-bottom: 6px; }
+    .dayinfo button { min-height: 44px; padding: 0 16px; border: 1.5px solid var(--primary); border-radius: 10px; background: #fff; color: var(--primary); font-size: 17px; font-weight: 700; cursor: pointer; }
+    .slot { margin-bottom: 20px; }
+    .slot h2 { margin: 0 0 8px; font-size: 22px; color: #222; }
+    .lesson { background: #fff; border: 1.5px solid #c3ccc0; border-radius: 12px; padding: 14px; margin-bottom: 8px; }
+    .lesson.done { background: #e8f2e4; border-color: #8fb384; }
+    .lesson.off { background: #f1f1f1; }
+    .lesson.off .who { text-decoration: line-through; color: #666; }
+    .lesson-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .who { font-size: 27px; font-weight: 700; color: #111; overflow-wrap: anywhere; }
+    .coach { font-size: 18px; color: #333; white-space: nowrap; }
+    .meta { font-size: 18px; line-height: 1.6; color: #333; }
+    .meta .due { color: #a33a00; font-weight: 700; }
+    .acts { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+    .acts button { min-height: 52px; border-radius: 10px; font-size: 19px; font-weight: 700; cursor: pointer; }
+    .acts .go { flex: 1; border: none; background: var(--primary); color: #fff; }
+    .acts .more { padding: 0 16px; border: 1.5px solid #9aa79a; background: #fff; color: #333; }
+    .acts .state { flex: 1; font-size: 20px; font-weight: 700; color: #264f20; }
+    .off .acts .state { color: #555; }
+    .acts button:disabled { opacity: .55; }
+    .empty { display: flex; flex-wrap: wrap; gap: 8px; }
+    .empty button, .empty span { min-height: 46px; padding: 0 12px; border-radius: 10px; font-size: 17px; display: inline-flex; align-items: center; }
+    .empty button { border: 1.5px dashed #7f9679; background: #fff; color: #33572d; cursor: pointer; }
+    .empty span { background: #e6e6e6; color: #555; }
+    #addModal .modal-card { max-height: 88vh; display: flex; flex-direction: column; max-width: 440px; }
+    #addModal input { width: 100%; min-height: 50px; padding: 10px; font-size: 19px; border: 1.5px solid #9aa79a; border-radius: 10px; }
+    #addList { overflow-y: auto; margin: 10px 0; flex: 1; min-height: 120px; }
+    #addList button { display: flex; justify-content: space-between; gap: 10px; align-items: center; width: 100%; min-height: 54px; padding: 8px 6px; border: none; border-bottom: 1px solid #ddd; background: #fff; font-size: 20px; font-weight: 700; text-align: left; color: #111; cursor: pointer; }
+    #addList small { font-size: 16px; font-weight: 400; color: #444; text-align: right; }
+    .modal-title { font-size: 20px; }
+    .modal-body { font-size: 18px; }
+    .stack button { width: 100%; min-height: 54px; margin-top: 8px; border-radius: 10px; font-size: 19px; font-weight: 700; border: 1.5px solid #9aa79a; background: #fff; color: #222; cursor: pointer; }
   </style>
 </head>
 <body>
-  <header>🐎 教練快速審核中心</header>
+  <header>🐎 衛斯李馬場｜教練專用</header>
+  <div class="tabs">
+    <button type="button" id="tabDay" onclick="showTab('day')">每日課表</button>
+    <button type="button" id="tabPending" onclick="showTab('pending')">待審核 <span id="pendingCount" class="count" style="display:none;"></span></button>
+  </div>
   <div class="container">
     <div id="statusMsg" class="msg" style="display:none;"></div>
     <div id="listArea" class="loading">讀取待審核名單中...</div>
+    <div id="dayArea" style="display:none;">
+      <div class="datebar">
+        <button type="button" aria-label="前一天" onclick="moveDay(-1)">◀</button>
+        <div class="datebox"><span id="dayText"></span><input type="date" id="dayPick" aria-label="選日期" onchange="if(this.value)openDay(this.value)"></div>
+        <button type="button" aria-label="後一天" onclick="moveDay(1)">▶</button>
+      </div>
+      <div class="dayinfo"><span id="dayCount"></span><button type="button" id="todayBtn" onclick="openDay('')">回到今天</button></div>
+      <div id="board"></div>
+    </div>
+  </div>
+
+  <div id="moreModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-title" id="moreTitle"></div>
+      <div class="modal-body" id="moreBody" style="margin-bottom:4px;"></div>
+      <div class="stack" id="moreActs"></div>
+    </div>
+  </div>
+
+  <div id="addModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-title" id="addTitle"></div>
+      <input type="search" id="addSearch" placeholder="打名字找學員" oninput="renderAddList()">
+      <div id="addList"></div>
+      <div class="stack"><button type="button" onclick="hide('addModal')">關閉</button></div>
+    </div>
   </div>
 
   <!-- 二次確認彈窗 -->
@@ -140,7 +214,8 @@
     document.getElementById('modalOkBtn').onclick = function() {
       const act = pendingAction;
       closeModal();
-      if (act && act.buyId) executeBuyReview(act.buyId, act.decision);
+      if (act && act.run) act.run();
+      else if (act && act.buyId) executeBuyReview(act.buyId, act.decision);
       else if (act) executeReview(act.rowIndex, act.decision);
     };
 
@@ -321,6 +396,10 @@
         ]);
         area.className = '';
         renderList();
+        const waiting = cachedList.filter(i => ['待付訂金', '待教練確認'].includes(i.status)).length + buyList.filter(b => b.status === '待確認').length;
+        const badge = document.getElementById('pendingCount');
+        badge.innerText = waiting;
+        badge.style.display = waiting ? '' : 'none';
       } catch (err) {
         area.innerHTML = `<div class="card" style="color:#c62828;">⚠️ 讀取失敗：${escapeHtml(err.message)}</div>`;
       }
@@ -354,7 +433,215 @@
       return escapeHtml(String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, '\\n'));
     }
 
-    window.onload = loadPending;
+    // ================= 每日課表 =================
+    let board = null;
+    let boardDate = '';
+    let boardTicket = 0;     // 只採用最後一次要求的那一天
+    let working = {};        // 正在送出的課
+    let needReload = false;
+    let adding = null;
+
+    const show = id => document.getElementById(id).style.display = 'flex';
+    const hide = id => document.getElementById(id).style.display = 'none';
+    const lessonKey = l => [l.time, l.coach, l.name].join('|');
+
+    function showTab(tab) {
+      const day = tab === 'day';
+      document.getElementById('dayArea').style.display = day ? '' : 'none';
+      document.getElementById('listArea').style.display = day ? 'none' : '';
+      document.getElementById('tabDay').className = day ? 'on' : '';
+      document.getElementById('tabPending').className = day ? '' : 'on';
+      document.getElementById('statusMsg').style.display = 'none';
+      if (day && !board) openDay('');
+    }
+
+    function shiftDate(date, n) {
+      const d = new Date(date + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function dateText(date) {
+      const d = new Date(date + 'T00:00:00Z');
+      return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${'日一二三四五六'[d.getUTCDay()]}）`;
+    }
+
+    function moveDay(n) {
+      if (boardDate) openDay(shiftDate(boardDate, n));
+    }
+
+    async function openDay(date, quiet) {
+      if (!coachKey) {
+        document.getElementById('board').innerHTML = '<div class="card">⚠️ 缺少驗證參數，請從 LINE 收到的連結開啟。</div>';
+        return;
+      }
+      const ticket = ++boardTicket;
+      if (!quiet) {
+        document.getElementById('statusMsg').style.display = 'none';
+        document.getElementById('board').innerHTML = '<div class="loading" style="font-size:18px;">讀取課表中...</div>';
+        document.getElementById('dayCount').innerText = '';
+        if (date) { boardDate = date; document.getElementById('dayText').innerText = dateText(date); }
+      }
+      try {
+        const data = await callApi('getDailyBoard', { coachKey, date });
+        if (ticket !== boardTicket) return;
+        board = data;
+        boardDate = data.date;
+        renderBoard();
+      } catch (err) {
+        if (ticket !== boardTicket) return;
+        document.getElementById('board').innerHTML = `<div class="card" style="color:#c62828;font-size:18px;">⚠️ 讀取失敗：${escapeHtml(err.message)}</div><div class="stack"><button type="button" onclick="openDay(boardDate)">再試一次</button></div>`;
+      }
+    }
+
+    function payText(l) {
+      if (l.status === '當天取消' || l.status === '提前取消') return '';
+      if (l.pay.includes('待付')) return `<div class="due">♞ ${escapeHtml(l.pay)}</div>`;
+      return l.pay ? `<div>${escapeHtml(l.pay)}</div>` : '';
+    }
+
+    function renderLesson(l, i) {
+      const busy = working[lessonKey(l)];
+      const waiting = ['待付訂金', '待教練確認'].includes(l.status);
+      const off = ['當天取消', '提前取消'].includes(l.status);
+      let acts;
+      if (busy) acts = '<span class="state">處理中...</span>';
+      else if (waiting) acts = `<span class="state">${escapeHtml(l.status)}</span><button type="button" class="more" onclick="showTab('pending')">去審核</button>`;
+      else if (l.status === '已預約') acts = `<button type="button" class="go" onclick="finish(${i})">✅ 完課</button><button type="button" class="more" onclick="openMore(${i})">取消課</button>`;
+      else acts = `<span class="state">${off ? '' : '✅ '}${escapeHtml(l.status)}${l.status === '提前取消' ? '（不扣堂）' : l.status === '當天取消' ? '（扣 1 堂）' : ''}</span><button type="button" class="more" onclick="openMore(${i})">更改</button>`;
+      return `
+        <div class="lesson ${l.status === '已完課' ? 'done' : off ? 'off' : ''}">
+          <div class="lesson-top"><span class="who">${escapeHtml(l.name)}</span><span class="coach">${escapeHtml(l.coach)}</span></div>
+          <div class="meta">${l.tag ? `<div>${escapeHtml(l.tag)}</div>` : ''}${payText(l)}</div>
+          <div class="acts">${acts}</div>
+        </div>`;
+    }
+
+    function renderBoard() {
+      document.getElementById('dayText').innerText = dateText(board.date);
+      document.getElementById('dayPick').value = board.date;
+      document.getElementById('todayBtn').style.visibility = board.date === board.today ? 'hidden' : '';
+      const active = board.lessons.filter(l => ['已預約', '已完課'].includes(l.status));
+      const open = active.filter(l => l.status === '已預約').length;
+      document.getElementById('dayCount').innerText = active.length ? `共 ${active.length} 堂${open ? `，${open} 堂還沒點名` : '，全部點完了'}` : '沒有課';
+      // 設定裡已經沒有的時段，只要有課還是要顯示
+      const num = t => Number(t.split(':')[0]) * 60 + Number(t.split(':')[1]);
+      const times = [...new Set([...board.timeSlots, ...board.lessons.map(l => l.time)])].sort((a, b) => num(a) - num(b));
+      const order = c => (board.coaches.indexOf(c) + 1) || 99;
+      let html = board.closed ? `<div class="card" style="font-size:19px;font-weight:700;">${escapeHtml(board.closed)}</div>` : '';
+      times.forEach(t => {
+        const list = board.lessons.map((l, i) => [l, i]).filter(([l]) => l.time === t).sort((a, b) => order(a[0].coach) - order(b[0].coach));
+        const used = list.filter(([l]) => !['當天取消', '提前取消'].includes(l.status)).map(([l]) => l.coach);
+        const free = board.closed || !board.timeSlots.includes(t) ? [] : board.coaches.filter(c => !used.includes(c));
+        if (!list.length && !free.length) return;
+        html += `<section class="slot"><h2>${escapeHtml(t)}</h2>${list.map(([l, i]) => renderLesson(l, i)).join('')}<div class="empty">${free.map(c => {
+          const why = board.blocks[`${t}|${c}`];
+          return why ? `<span>${escapeHtml(c)} ${escapeHtml(why)}</span>` : `<button type="button" onclick="openAdd('${escapeJs(t)}','${escapeJs(c)}')">＋ ${escapeHtml(c)}</button>`;
+        }).join('')}</div></section>`;
+      });
+      document.getElementById('board').innerHTML = html;
+    }
+
+    function finish(i) {
+      const l = board.lessons[i];
+      if (board.date <= board.today) return mark(l, '已完課');
+      askConfirm(0, '', '這天還沒到', `${dateText(board.date)} ${l.time} ${l.name}\n確定現在就要點完課嗎？`, 'btn-deposit');
+      pendingAction = { run: () => mark(l, '已完課') };
+    }
+
+    function openMore(i) {
+      const l = board.lessons[i];
+      document.getElementById('moreTitle').innerText = `${l.name}　${l.time}`;
+      document.getElementById('moreBody').innerText = `${l.coach}｜目前：${l.status}${l.left ? `\n剩餘：${l.left}` : ''}`;
+      const box = document.getElementById('moreActs');
+      box.innerHTML = '';
+      const put = (text, run) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.innerText = text;
+        b.onclick = () => { hide('moreModal'); if (run) run(); };
+        box.appendChild(b);
+      };
+      if (l.status !== '已預約') put('改回「還沒點名」', () => mark(l, '已預約'));
+      if (l.status !== '已完課') put('完課', () => mark(l, '已完課'));
+      if (l.status !== '提前取消') put('提前取消（不扣堂）', () => mark(l, '提前取消'));
+      if (l.status !== '當天取消') put('當天取消（扣 1 堂）', () => mark(l, '當天取消'));
+      if (l.phone) put(`打電話 ${l.phone}`, () => { location.href = 'tel:' + l.phone; });
+      put('關閉');
+      show('moreModal');
+    }
+
+    // 可以連續點好幾堂，不用等前一堂處理完
+    async function mark(l, status) {
+      const date = board.date;
+      const key = lessonKey(l);
+      if (working[key]) return;
+      if (Object.keys(working).length) needReload = true;
+      working[key] = true;
+      renderBoard();
+      let fresh = null;
+      try {
+        fresh = await callApi('markLesson', { coachKey, rowIndex: l.rowIndex, status, seen: { date, time: l.time, coach: l.coach, name: l.name, status: l.status } });
+        l.status = status;
+      } catch (err) {
+        showBanner(`⚠️ ${l.name} ${l.time}：${err.message}`, true);
+        window.scrollTo(0, 0);
+        needReload = true;
+      }
+      delete working[key];
+      if (!board || board.date !== date || boardDate !== date) return;
+      if (Object.keys(working).length) return renderBoard();
+      if (needReload) { needReload = false; renderBoard(); return openDay(date, true); }
+      board = fresh;
+      renderBoard();
+    }
+
+    function openAdd(time, coach) {
+      adding = { date: board.date, time, coach };
+      document.getElementById('addTitle').innerText = `${dateText(board.date)} ${time} ${coach}`;
+      document.getElementById('addSearch').value = '';
+      renderAddList();
+      show('addModal');
+    }
+
+    function renderAddList() {
+      const word = document.getElementById('addSearch').value.trim();
+      const hits = board.students.filter(s => s.name.includes(word)).slice(0, 60);
+      const box = document.getElementById('addList');
+      box.innerHTML = hits.length ? '' : '<div class="loading">找不到這位學員，請先到「學員總表」新增。</div>';
+      hits.forEach(s => (s.types.length ? s.types : ['']).forEach(type => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.innerHTML = `<span>${escapeHtml(s.name)}${type ? `（${escapeHtml(type)}）` : ''}</span><small>${escapeHtml(s.text || '沒有堂數')}</small>`;
+        b.onclick = () => {
+          const lesson = { ...adding, name: s.name, type };
+          hide('addModal');
+          askConfirm(0, '', '幫學員約這堂課？', `${s.name}${type ? `（${type}）` : ''}\n${dateText(lesson.date)} ${lesson.time}\n${lesson.coach}`, 'btn-deposit');
+          pendingAction = { run: () => addLesson(lesson) };
+        };
+        box.appendChild(b);
+      }));
+    }
+
+    async function addLesson(lesson) {
+      showBanner('正在新增...', false);
+      try {
+        const data = await callApi('addLesson', { coachKey, lesson });
+        showBanner(`✅ 已約好：${lesson.name} ${lesson.time}`, false);
+        if (boardDate !== lesson.date) return;
+        if (Object.keys(working).length) { needReload = true; return; }
+        board = data;
+        renderBoard();
+      } catch (err) {
+        showBanner('⚠️ ' + err.message, true);
+        if (boardDate === lesson.date) openDay(lesson.date, true);
+      }
+    }
+
+    window.onload = () => {
+      showTab(targetRow || targetBuy ? 'pending' : 'day');
+      loadPending();
+    };
   </script>
 </body>
 </html>
