@@ -75,6 +75,7 @@
     .btn-primary { width: 100%; padding: 14px; background: var(--primary); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 4px; }
     .btn-primary:disabled { background: #a8bba4; cursor: not-allowed; }
     .btn-secondary { width: 100%; padding: 12px; background: #fff; color: #444; border: 1.5px solid #ccc; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .pill.off { opacity: .45; cursor: not-allowed; }
     .btn-cancel { width: 100%; padding: 10px; background: #fff; color: var(--danger); border: 1.5px solid var(--danger); border-radius: 8px; font-weight: 700; cursor: pointer; margin-top: 10px; }
     .btn-cancel:disabled { border-color: #ddd; color: #999; background: #f7f7f7; cursor: not-allowed; }
     .notice { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
@@ -616,25 +617,26 @@
       loadSlots();
     }
 
-    // 已購課、剩 2 堂以上的學員，才會看到人數選擇
+    // 已購課的學員都看得到人數選擇；人數超過剩餘堂數的會變灰
     function peopleMax() {
       const s = state.selectedStudent;
       if (!state.calendar || !s || s.memberType !== 'VERIFIED' || !(s.totalPurchased > 0)) return 1;
-      return Math.max(1, Math.min(state.groupMax || 1, s.remaining, state.coaches.length));
+      return Math.max(1, Math.min(state.groupMax || 1, state.coaches.length));
     }
 
     function renderPeople() {
       const max = peopleMax();
-      if (!state.people || state.people > max) state.people = 1;
+      const enough = Math.max(1, Number(state.selectedStudent.remaining) || 0);
+      if (!state.people || state.people > Math.min(max, enough)) state.people = 1;
       const many = state.people > 1;
       document.getElementById('peopleCard').classList.toggle('hidden', max < 2);
       document.getElementById('coachCard').classList.toggle('hidden', many);
       document.getElementById('dateLabel').innerText = `${many ? 2 : 3}. 選擇上課日期與空檔`;
       document.getElementById('peoplePills').innerHTML = Array.from({ length: max }, (_, i) => i + 1).map(n => `
-        <div class="pill ${state.people === n ? 'active' : ''}" onclick="selectPeople(${n})">${n} 位</div>`).join('');
+        <div class="pill ${state.people === n ? 'active' : ''} ${n > enough ? 'off' : ''}" ${n > enough ? '' : `onclick="selectPeople(${n})"`}>${n} 位${n > enough ? '<small>堂數不夠</small>' : ''}</div>`).join('');
       const hint = document.getElementById('peopleHint');
-      hint.classList.toggle('hidden', !many);
-      hint.innerText = many ? `每位各配一位教練，上完課共扣 ${state.people} 堂。` : '';
+      hint.classList.toggle('hidden', !many && enough >= max);
+      hint.innerText = many ? `每位各配一位教練，上完課共扣 ${state.people} 堂。` : `一人扣 1 堂，目前剩 ${Math.max(0, Number(state.selectedStudent.remaining) || 0)} 堂。要多人一起上課，請先續購或聯絡馬場。`;
       if (!many) document.getElementById('groupCoachCard').classList.add('hidden');
     }
 
