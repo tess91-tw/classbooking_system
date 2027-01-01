@@ -506,6 +506,7 @@
       const off = ['當天取消', '提前取消'].includes(l.status);
       let acts;
       if (l.old) acts = `<span class="state">${escapeHtml(l.status)}</span>`; // 已搬到歷史預約，只能看
+      else if (l.block && l.status === '已預約' && !busy) acts = `<span class="state">不用點名</span><button type="button" class="more" onclick="openMore(${i})">取消</button>`;
       else if (busy) acts = '<span class="state">處理中...</span>';
       else if (waiting) acts = `<span class="state">${escapeHtml(l.status)}</span><button type="button" class="more" onclick="showTab('pending')">去審核</button>`;
       else if (l.status === '已預約') acts = `<button type="button" class="go" onclick="finish(${i})">✅ 完課</button><button type="button" class="more" onclick="openMore(${i})">取消課</button>`;
@@ -522,7 +523,7 @@
       document.getElementById('dayText').innerText = dateText(board.date);
       document.getElementById('dayPick').value = board.date;
       document.getElementById('todayBtn').style.visibility = board.date === board.today ? 'hidden' : '';
-      const active = board.lessons.filter(l => ['已預約', '已完課'].includes(l.status));
+      const active = board.lessons.filter(l => !l.block && ['已預約', '已完課'].includes(l.status));
       const open = active.filter(l => l.status === '已預約').length;
       document.getElementById('dayCount').innerText = active.length ? `共 ${active.length} 堂${open ? `，${open} 堂還沒點名` : '，全部點完了'}` : '沒有課';
       // 設定裡已經沒有的時段，只要有課還是要顯示
@@ -563,7 +564,13 @@
         b.onclick = () => { hide('moreModal'); if (run) run(); };
         box.appendChild(b);
       };
-      if (l.status !== '已預約') put('改回「還沒點名」', () => mark(l, '已預約'));
+      if (l.status !== '已預約' && !l.block) put('改回「還沒點名」', () => mark(l, '已預約'));
+      if (l.block) {
+        if (l.status !== '提前取消') put('取消，開放這個時段', () => mark(l, '提前取消'));
+        if (l.status !== '已預約') put('改回不約課', () => mark(l, '已預約'));
+        put('關閉');
+        return show('moreModal');
+      }
       if (l.status !== '已完課') put('完課', () => mark(l, '已完課'));
       if (l.status !== '提前取消') put('提前取消（不扣堂）', () => mark(l, '提前取消'));
       if (l.status !== '當天取消') put('當天取消（扣 1 堂）', () => mark(l, '當天取消'));
