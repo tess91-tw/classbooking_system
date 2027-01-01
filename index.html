@@ -554,7 +554,8 @@
     function renderStudents() {
       const el = document.getElementById('studentPills');
       el.innerHTML = state.students.map((s, idx) => {
-        let sub = s.courseText ? `剩餘 ${escapeHtml(s.courseText)}` : '既有學員';
+        const taken = Object.values(s.booked || {}).reduce((a, b) => a + b, 0);
+        let sub = s.courseText ? `剩餘 ${escapeHtml(s.courseText)}${taken ? `，已約 ${taken} 堂` : ''}` : '既有學員';
         if (s.memberType === 'NEW') sub = `新客（須預付 $${state.depositAmount} 訂金）`;
         else if (s.memberType === 'PENDING_OLD') sub = '既有學員（待教練確認）';
         return `
@@ -581,6 +582,8 @@
           '⭐ 既有學員提醒：送出後將通知教練確認您的學員身分（免預付訂金），確認後即預約成功，下次起將自動免審。',
           'warn'
         );
+      } else if (room().full) {
+        setBoxMsg('memberRuleNotice', fullText(), 'warn');
       } else {
         setBoxMsg('memberRuleNotice', '');
       }
@@ -601,8 +604,8 @@
 
     function selectCourse(idx) {
       state.selectedCourse = state.selectedStudent.courseOptions[idx].type;
-      renderCourses();
-      setBoxMsg('bookMsg', '');
+      renderStudents();
+      showSlots(true);
     }
 
     function selectStudent(idx) {
@@ -617,6 +620,25 @@
       loadSlots();
     }
 
+    // 還能約幾堂＝剩餘堂數－已經約好還沒上的。堂數用完的學員另有規則，由伺服器判斷
+    function room() {
+      const s = state.selectedStudent;
+      const none = { left: 0, taken: 0, enough: Math.max(1, Number(s && s.remaining) || 0), full: false };
+      if (!s || !s.booked || s.memberType !== 'VERIFIED' || !(s.totalPurchased > 0)) return none;
+      const options = s.courseOptions || [];
+      const type = state.selectedCourse || (options.length === 1 ? options[0].type : '');
+      const one = options.find(c => c.type === type);
+      const left = one ? one.remaining : Number(s.remaining) || 0;
+      const taken = type in s.booked ? s.booked[type] : Object.values(s.booked).reduce((a, b) => a + b, 0);
+      if (left <= 0) return none;
+      return { left, taken, enough: Math.max(0, left - taken), full: left - taken <= 0 };
+    }
+
+    function fullText() {
+      const r = room();
+      return `${state.selectedCourse || ''}剩 ${r.left} 堂，已經約了 ${r.taken} 堂，都排滿了。想改時間，請先到「我的預約」取消；想多上，請先續購。`;
+    }
+
     // 已購課的學員都看得到人數選擇；人數超過剩餘堂數的會變灰
     function peopleMax() {
       const s = state.selectedStudent;
@@ -626,17 +648,18 @@
 
     function renderPeople() {
       const max = peopleMax();
-      const enough = Math.max(1, Number(state.selectedStudent.remaining) || 0);
+      const r = room();
+      const enough = r.enough;
       if (!state.people || state.people > Math.min(max, enough)) state.people = 1;
       const many = state.people > 1;
-      document.getElementById('peopleCard').classList.toggle('hidden', max < 2);
+      document.getElementById('peopleCard').classList.toggle('hidden', max < 2 || r.full);
       document.getElementById('coachCard').classList.toggle('hidden', many);
       document.getElementById('dateLabel').innerText = `${many ? 2 : 3}. 選擇上課日期與空檔`;
       document.getElementById('peoplePills').innerHTML = Array.from({ length: max }, (_, i) => i + 1).map(n => `
         <div class="pill ${state.people === n ? 'active' : ''} ${n > enough ? 'off' : ''}" ${n > enough ? '' : `onclick="selectPeople(${n})"`}>${n} 位${n > enough ? '<small>堂數不夠</small>' : ''}</div>`).join('');
       const hint = document.getElementById('peopleHint');
       hint.classList.toggle('hidden', !many && enough >= max);
-      hint.innerText = many ? `每位各配一位教練，上完課共扣 ${state.people} 堂。` : `一人扣 1 堂，目前剩 ${Math.max(0, Number(state.selectedStudent.remaining) || 0)} 堂。要多人一起上課，請先續購或聯絡馬場。`;
+      hint.innerText = many ? `每位各配一位教練，上完課共扣 ${state.people} 堂。` : r.taken ? `一人扣 1 堂。剩 ${r.left} 堂、已約 ${r.taken} 堂，最多再約 ${enough} 位。` : `一人扣 1 堂，目前最多可約 ${enough} 位。人數更多請先續購或聯絡馬場。`;
       if (!many) document.getElementById('groupCoachCard').classList.add('hidden');
     }
 
@@ -724,8 +747,7 @@
     async function refreshCalendar() {
       state.calendarAt = Date.now();
       try {
-        state.calendar = await callApi('getCalendar');
-        showSlots(true);
+        refreshInit(await callApi('getInitData')); // 空檔、剩餘堂數、已約堂數一起更新
       } catch (e) { /* 更新失敗就沿用手上的，送出時伺服器會再檢查 */ }
     }
 
@@ -751,6 +773,11 @@
       setBoxMsg('bookMsg', '');
       document.getElementById('submitBtn').disabled = true;
       const container = document.getElementById('slotContainer');
+      if (room().full) {
+        state.currentSlots = [];
+        container.innerHTML = `<div class="alert-box">${escapeHtml(fullText())}</div>`;
+        return;
+      }
       state.currentSlots = res.closed ? [] : (res.slots || []);
       if (res.closed) {
         container.innerHTML = `<div class="alert-box">🚫 ${escapeHtml(res.reason)}，請選擇其他日期</div>`;
@@ -1161,6 +1188,7 @@
 
         setBoxMsg('listMsg', '✅ ' + res.message, 'success');
         loadMyBookings(true);
+        if (state.calendar) refreshCalendar();
       } catch (err) {
         setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
         btnEl.disabled = false;
@@ -1182,6 +1210,7 @@
         const res = await callApi('cancelBooking', { lineUserId: state.lineUserId, rowIndex });
         setBoxMsg('listMsg', '✅ ' + res.message, 'success');
         loadMyBookings(true);
+        if (state.calendar) refreshCalendar();
       } catch (err) {
         setBoxMsg('listMsg', '⚠️ ' + (err.message || err), 'error');
       }
