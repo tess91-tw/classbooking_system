@@ -505,7 +505,8 @@
       const waiting = ['待付訂金', '待教練確認'].includes(l.status);
       const off = ['當天取消', '提前取消'].includes(l.status);
       let acts;
-      if (busy) acts = '<span class="state">處理中...</span>';
+      if (l.old) acts = `<span class="state">${escapeHtml(l.status)}</span>`; // 已搬到歷史預約，只能看
+      else if (busy) acts = '<span class="state">處理中...</span>';
       else if (waiting) acts = `<span class="state">${escapeHtml(l.status)}</span><button type="button" class="more" onclick="showTab('pending')">去審核</button>`;
       else if (l.status === '已預約') acts = `<button type="button" class="go" onclick="finish(${i})">✅ 完課</button><button type="button" class="more" onclick="openMore(${i})">取消課</button>`;
       else acts = `<span class="state">${off ? '' : '✅ '}${escapeHtml(l.status)}${l.status === '提前取消' ? '（不扣堂）' : l.status === '當天取消' ? '（扣 1 堂）' : ''}</span><button type="button" class="more" onclick="openMore(${i})">更改</button>`;
